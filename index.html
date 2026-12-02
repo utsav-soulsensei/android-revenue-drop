@@ -1,0 +1,1839 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<!-- TODO(security): Standalone offline single-file HTML report uses inline CSS/JS for portability over file://.
+     If hosted on a web server, externalize styles/scripts and apply strict CSP headers without unsafe-inline
+     plus X-Frame-Options: DENY and X-Content-Type-Options: nosniff. No PII or user input is rendered; all DOM
+     mutations use textContent / createElement / createElementNS (zero innerHTML). -->
+<title>App Group Purchase Decline — Interactive Investigation (Jun–Nov 2026)</title>
+<style>
+  :root {
+    --bg: #09090b;
+    --card: #141417;
+    --card-2: #1c1c21;
+    --border: #27272a;
+    --border-hi: #3f3f46;
+    --text: #fafafa;
+    --text-2: #d4d4d8;
+    --muted: #9a9891;
+    --grid: #27272c;
+    --accent: #0ea5e9;
+    --android: #10b981;
+    --android-soft: rgba(16, 185, 129, 0.16);
+    --ios: #f97316;
+    --ios-soft: rgba(249, 115, 22, 0.16);
+    --web: #3b82f6;
+    --web-soft: rgba(59, 130, 246, 0.16);
+    --purple: #a78bfa;
+    --amber: #f59e0b;
+    --pos: #34d399;
+    --neg: #f87171;
+    --neg-soft: rgba(248, 113, 113, 0.14);
+    --pos-soft: rgba(52, 211, 153, 0.14);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.45; }
+  body { padding: 1.75rem 1.25rem 4rem; font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 1240px; margin: 0 auto; }
+
+  /* Header */
+  .hero { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.1rem; }
+  .hero h1 { font-size: 1.65rem; font-weight: 700; margin: 0 0 0.25rem; letter-spacing: -0.02em; }
+  .hero .sub { color: var(--muted); font-size: 13.5px; margin: 0; max-width: 760px; }
+  .meta-badges { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+  .badge { font-size: 11.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--text-2); }
+  .badge.accent { border-color: rgba(14,165,233,0.45); background: rgba(14,165,233,0.12); color: #7dd3fc; }
+  .badge.and { border-color: rgba(16,185,129,0.45); background: var(--android-soft); color: #6ee7b7; }
+  .badge.ios { border-color: rgba(249,115,22,0.45); background: var(--ios-soft); color: #fdba74; }
+  .badge.web { border-color: rgba(59,130,246,0.45); background: var(--web-soft); color: #93c5fd; }
+  .badge.neg { border-color: rgba(248,113,113,0.45); background: var(--neg-soft); color: #fca5a5; }
+  .badge.pos { border-color: rgba(52,211,153,0.45); background: var(--pos-soft); color: #6ee7b7; }
+  .badge.warn { border-color: rgba(245,158,11,0.45); background: rgba(245,158,11,0.14); color: #fcd34d; }
+
+  /* Event Strip */
+  .event-strip { display: flex; gap: 0.45rem; flex-wrap: wrap; padding: 0.65rem 0.9rem; background: var(--card); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 1.15rem; align-items: center; }
+  .event-strip-title { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-right: 0.35rem; }
+  .ev-pill { font-size: 11.5px; padding: 3px 9px; border-radius: 6px; background: var(--card-2); border: 1px solid var(--border); color: var(--text-2); display: inline-flex; align-items: center; gap: 6px; }
+  .ev-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+
+  /* Tabs */
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; background: var(--card); border: 1px solid var(--border); padding: 5px; border-radius: 12px; margin-bottom: 1.35rem; position: sticky; top: 8px; z-index: 40; box-shadow: 0 8px 24px rgba(0,0,0,0.45); }
+  .tab-btn { background: transparent; border: 1px solid transparent; color: var(--muted); padding: 9px 15px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.14s ease; display: inline-flex; align-items: center; gap: 7px; }
+  .tab-btn:hover { color: var(--text); background: rgba(255,255,255,0.03); }
+  .tab-btn.active { background: rgba(14,165,233,0.16); border-color: rgba(14,165,233,0.45); color: #7dd3fc; }
+  .tab-num { font-size: 11px; opacity: 0.75; background: rgba(255,255,255,0.07); padding: 1px 6px; border-radius: 99px; }
+
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  /* Grid & Cards */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.9rem; margin-bottom: 1.25rem; }
+  .tile { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 1.1rem 1.2rem; position: relative; overflow: hidden; }
+  .tile::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }
+  .tile.and::before { background: var(--android); }
+  .tile.ios::before { background: var(--ios); }
+  .tile.web::before { background: var(--web); }
+  .tile.purple::before { background: var(--purple); }
+  .tile-label { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 0.35rem; }
+  .tile-main { display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; }
+  .tile-val { font-size: 1.95rem; font-weight: 700; letter-spacing: -0.02em; }
+  .tile-delta { font-size: 13px; font-weight: 700; padding: 2px 8px; border-radius: 6px; }
+  .tile-delta.neg { background: var(--neg-soft); color: var(--neg); }
+  .tile-delta.pos { background: var(--pos-soft); color: var(--pos); }
+  .tile-sub { font-size: 12.5px; color: var(--text-2); margin-top: 0.4rem; }
+
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 1.25rem 1.35rem; margin-bottom: 1.15rem; }
+  .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; margin-bottom: 0.95rem; }
+  .card h2 { font-size: 1.02rem; font-weight: 650; margin: 0 0 0.2rem; letter-spacing: -0.01em; }
+  .card .desc { font-size: 12.5px; color: var(--muted); margin: 0; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(490px, 1fr)); gap: 1.15rem; margin-bottom: 1.15rem; }
+  .grid-2 > .card { margin-bottom: 0; }
+
+  /* Controls & Segmented Toggles */
+  .controls { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+  .seg { display: inline-flex; background: #0e0e11; border: 1px solid var(--border); border-radius: 8px; padding: 3px; gap: 3px; flex-wrap: wrap; }
+  .seg-btn { background: transparent; border: 1px solid transparent; color: var(--muted); padding: 5px 11px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.12s ease; }
+  .seg-btn:hover { color: var(--text); }
+  .seg-btn.active { background: var(--card-2); border-color: var(--border-hi); color: var(--text); }
+  .seg-btn.active.and { background: var(--android-soft); border-color: rgba(16,185,129,0.5); color: #6ee7b7; }
+  .seg-btn.active.ios { background: var(--ios-soft); border-color: rgba(249,115,22,0.5); color: #fdba74; }
+  .seg-btn.active.web { background: var(--web-soft); border-color: rgba(59,130,246,0.5); color: #93c5fd; }
+
+  /* Legend */
+  .legend { display: flex; gap: 0.7rem; flex-wrap: wrap; margin-bottom: 0.65rem; align-items: center; }
+  .leg-item { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); cursor: pointer; padding: 3px 8px; border-radius: 6px; border: 1px solid transparent; user-select: none; }
+  .leg-item:hover { background: rgba(255,255,255,0.04); border-color: var(--border); }
+  .leg-item.off { opacity: 0.35; text-decoration: line-through; }
+  .leg-swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+
+  /* Callout */
+  .callout { border-left: 3px solid var(--accent); background: rgba(14,165,233,0.07); border-radius: 0 8px 8px 0; padding: 0.75rem 1rem; font-size: 13px; color: var(--text-2); margin-top: 0.85rem; }
+  .callout.warn { border-left-color: var(--amber); background: rgba(245,158,11,0.08); }
+  .callout.neg { border-left-color: var(--neg); background: rgba(248,113,113,0.08); }
+  .callout.pos { border-left-color: var(--pos); background: rgba(52,211,153,0.08); }
+  .callout strong { color: var(--text); }
+
+  /* Charts */
+  .chart-box { width: 100%; position: relative; }
+  .chart-box svg { width: 100%; height: auto; display: block; overflow: visible; }
+  .axis-text { fill: #9a9891; font-size: 11px; }
+  .grid-line { stroke: #25252b; stroke-width: 1; }
+  .annot-line { stroke-dasharray: 4 3; stroke-width: 1.2; opacity: 0.8; }
+  .annot-lbl { font-size: 10px; font-weight: 600; }
+
+  /* Tooltip */
+  .tooltip { position: fixed; pointer-events: none; z-index: 100; background: #18181d; border: 1px solid var(--border-hi); border-radius: 9px; padding: 0.6rem 0.8rem; font-size: 12px; color: var(--text); box-shadow: 0 12px 30px rgba(0,0,0,0.6); min-width: 180px; max-width: 300px; opacity: 0; transition: opacity 0.08s ease; }
+  .tooltip.show { opacity: 1; }
+  .tt-title { font-weight: 700; margin-bottom: 0.35rem; color: var(--text); border-bottom: 1px solid var(--border); padding-bottom: 0.25rem; }
+  .tt-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 2px 0; }
+  .tt-key { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
+  .tt-val { font-weight: 650; color: var(--text); }
+  .tt-note { margin-top: 0.35rem; padding-top: 0.25rem; border-top: 1px solid var(--border); font-size: 11px; color: #fcd34d; }
+
+  /* Tables */
+  .tbl-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.2px; }
+  th { text-align: left; padding: 7px 7px; color: var(--muted); font-size: 10.8px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.03em; border-bottom: 1px solid var(--border-hi); white-space: nowrap; }
+  th.sortable { cursor: pointer; user-select: none; }
+  th.sortable:hover { color: var(--text); }
+  td { padding: 7px 7px; border-bottom: 1px solid #1f1f24; color: var(--text-2); vertical-align: middle; }
+  tr:hover td { background: rgba(255,255,255,0.02); }
+  th.num, td.num { text-align: right; }
+  td.strong { color: var(--text); font-weight: 650; }
+  .pos-txt { color: var(--pos); font-weight: 650; }
+  .neg-txt { color: var(--neg); font-weight: 650; }
+  .muted-txt { color: var(--muted); }
+  .mini-bar-wrap { display: inline-flex; align-items: center; gap: 8px; width: 100%; justify-content: flex-end; }
+  .mini-bar { height: 7px; border-radius: 4px; display: inline-block; min-width: 2px; }
+
+  /* Funnel Visual */
+  .funnel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 1rem; }
+  .funnel-col { background: var(--card-2); border: 1px solid var(--border); border-radius: 10px; padding: 1rem; }
+  .funnel-col h3 { margin: 0 0 0.7rem; font-size: 13.5px; display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+  .f-step { margin-bottom: 0.65rem; }
+  .f-step-top { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 3px; }
+  .f-track { background: #0e0e11; height: 22px; border-radius: 6px; overflow: hidden; position: relative; border: 1px solid #26262c; }
+  .f-fill { height: 100%; border-radius: 5px; transition: width 0.25s ease; }
+  .f-pct-in { position: absolute; right: 8px; top: 2px; font-size: 11.5px; font-weight: 700; color: var(--text); text-shadow: 0 1px 2px rgba(0,0,0,0.8); }
+  .f-arrow { font-size: 11px; color: var(--muted); text-align: right; margin: -2px 0 4px; }
+
+  /* Scorecard & Action Plan */
+  .score-card { background: var(--card-2); border: 1px solid var(--border); border-radius: 10px; padding: 1rem 1.1rem; margin-bottom: 0.75rem; display: grid; grid-template-columns: minmax(180px, 1.3fr) 120px 120px minmax(260px, 2.2fr); gap: 0.85rem; align-items: center; }
+  .score-title { font-weight: 700; color: var(--text); font-size: 13.5px; margin-bottom: 3px; }
+  .score-sub { font-size: 12px; color: var(--muted); }
+  .action-item { display: flex; gap: 0.85rem; align-items: flex-start; padding: 0.85rem 1rem; background: var(--card-2); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 0.65rem; cursor: pointer; transition: border-color 0.14s ease; }
+  .action-item:hover { border-color: var(--border-hi); }
+  .action-item.done { opacity: 0.55; }
+  .action-item.done .act-title { text-decoration: line-through; }
+  .act-chk { width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid var(--border-hi); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 2px; font-size: 12px; color: #09090b; background: transparent; }
+  .action-item.done .act-chk { background: var(--pos); border-color: var(--pos); }
+  .act-title { font-weight: 650; color: var(--text); font-size: 13.5px; margin-bottom: 3px; }
+  .act-body { font-size: 12.5px; color: var(--text-2); }
+
+  /* Explanations tab visual flow & split cards */
+  .exp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+  .exp-box { background: var(--card-2); border: 1px solid var(--border); border-radius: 10px; padding: 1.05rem 1.15rem; }
+  .exp-box.neg { border-top: 3px solid var(--neg); }
+  .exp-box.pos { border-top: 3px solid var(--pos); }
+  .exp-box.warn { border-top: 3px solid var(--amber); }
+  .exp-box.accent { border-top: 3px solid var(--accent); }
+  .exp-box h3 { margin: 0 0 0.45rem; font-size: 14px; font-weight: 700; color: var(--text); display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+  .exp-box p { margin: 0 0 0.55rem; font-size: 12.8px; color: var(--text-2); }
+  .exp-list { margin: 0.35rem 0 0; padding-left: 1.1rem; font-size: 12.6px; color: var(--text-2); }
+  .exp-list li { margin-bottom: 0.45rem; }
+  .exp-list strong { color: var(--text); }
+  .flow-row { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; margin: 0.65rem 0; }
+  .flow-node { background: #0e0e12; border: 1px solid var(--border-hi); border-radius: 7px; padding: 5px 10px; font-size: 12px; font-weight: 600; color: var(--text); }
+  .flow-node.dim { border-color: var(--border); color: var(--muted); }
+  .flow-node.warn { border-color: rgba(245,158,11,0.5); color: #fcd34d; background: rgba(245,158,11,0.1); }
+  .flow-node.neg { border-color: rgba(248,113,113,0.5); color: #fca5a5; background: rgba(248,113,113,0.1); }
+  .flow-node.pos { border-color: rgba(52,211,153,0.5); color: #6ee7b7; background: rgba(52,211,153,0.1); }
+  .flow-arr { color: var(--muted); font-size: 13px; font-weight: 700; }
+  .gloss-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.85rem; }
+  .gloss-card { background: var(--card-2); border: 1px solid var(--border); border-radius: 9px; padding: 0.9rem 1rem; }
+  .gloss-term { font-size: 12.8px; font-weight: 700; color: #7dd3fc; margin-bottom: 0.3rem; }
+  .gloss-def { font-size: 12.3px; color: var(--text-2); margin: 0; }
+
+  .footer { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
+
+  @media (max-width: 820px) {
+    .grid-2 { grid-template-columns: 1fr; }
+    .score-card { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div>
+      <h1>App Group Purchase Decline — Investigation</h1>
+      <p class="sub">Why paid group purchases fell on iOS and Android (Jun–Nov 2026), and why Android dropped nearly twice as hard as iOS while Web &amp; 1:1 grew.</p>
+    </div>
+    <div class="meta-badges">
+      <span class="badge accent">Prod DB + Mixpanel 3191947 + GitHub</span>
+      <span class="badge and">Android −37% Online &gt;₹50 (Aug→Nov)</span>
+      <span class="badge ios">iOS −23% Online &gt;₹50 (Aug→Nov)</span>
+      <span class="badge web">Web +15% Nov</span>
+    </div>
+  </header>
+
+  <div class="event-strip" id="event-strip"></div>
+
+  <nav class="tabs" id="tabs-nav" role="tablist">
+    <button class="tab-btn active" data-tab="overview" role="tab"><span class="tab-num">1</span>Overview &amp; Trends</button>
+    <button class="tab-btn" data-tab="android" role="tab"><span class="tab-num">2</span>Why Android Fell Harder</button>
+    <button class="tab-btn" data-tab="pricing" role="tab"><span class="tab-num">3</span>Pricing, Fees &amp; Funnel</button>
+    <button class="tab-btn" data-tab="intl" role="tab"><span class="tab-num">4</span>International &amp; Versions</button>
+    <button class="tab-btn" data-tab="actions" role="tab"><span class="tab-num">5</span>Root-Cause Scorecard &amp; Plan</button>
+    <button class="tab-btn" data-tab="explanations" role="tab"><span class="tab-num">6</span>Explanations</button>
+  </nav>
+
+  <!-- TAB 1: OVERVIEW -->
+  <section class="tab-panel active" id="tab-overview">
+    <div class="tiles" id="kpi-tiles"></div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2 id="main-trend-title">Paid Group Purchase Trend — Android vs iOS vs Web</h2>
+          <p class="desc" id="main-trend-desc">Hover points for exact values. Click legend pills to show/hide series. Vertical lines mark major product, CRM &amp; pricing changes.</p>
+        </div>
+        <div class="controls">
+          <div class="seg" id="trend-gran">
+            <button class="seg-btn active" data-val="monthly">Monthly (Jun–Nov)</button>
+            <button class="seg-btn" data-val="weekly">Weekly (17 Wks)</button>
+          </div>
+          <div class="seg" id="trend-metric">
+            <button class="seg-btn active" data-val="std50">Online Group (&gt;₹50)</button>
+            <button class="seg-btn" data-val="grp50">All Group (&gt;₹50)</button>
+            <button class="seg-btn" data-val="ord">Group Orders</button>
+            <button class="seg-btn" data-val="o3">1:1 Contrast</button>
+          </div>
+        </div>
+      </div>
+      <div class="legend" id="main-trend-legend"></div>
+      <div class="chart-box" id="main-trend-chart"></div>
+      <div class="callout" id="main-trend-callout"></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Wave 1 (New) vs Wave 2 (Repeat) Group Buyers</h2>
+            <p class="desc">True first-ever paid user vs prior paid buyer (computed from earliest PCD payment, &gt;₹50).</p>
+          </div>
+          <div class="seg" id="newrep-plat">
+            <button class="seg-btn active and" data-val="ANDROID">Android</button>
+            <button class="seg-btn ios" data-val="IOS">iOS</button>
+          </div>
+        </div>
+        <div class="legend" id="newrep-legend"></div>
+        <div class="chart-box" id="newrep-chart"></div>
+        <div class="callout" id="newrep-callout"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Paid Online Supply &amp; Group Push Cadence</h2>
+            <p class="desc">Active paid STANDARD sessions held per month vs scheduled <code>group_push</code> broadcasts.</p>
+          </div>
+        </div>
+        <div class="legend" id="supply-legend"></div>
+        <div class="chart-box" id="supply-chart"></div>
+        <div class="callout warn">
+          <strong>Confounders to note:</strong> Paid online sessions fell <strong>−30% in Oct</strong> (238 → 166) and <strong>−22% in Nov</strong> (185). Nov 1–11 had <strong>zero</strong> daily group pushes (19 in Nov vs 31 in Oct).
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2>Dual-View Conversion Table: Ratio (Any Session) vs 1-Session Funnel</h2>
+          <p class="desc">Both views side-by-side per standing convention: PCD Buyers ÷ Mixpanel Visitors (any session) and 1-session first-attempt paid-STANDARD funnel.</p>
+        </div>
+        <div class="seg" id="dual-plat">
+          <button class="seg-btn active" data-val="BOTH">Both Apps</button>
+          <button class="seg-btn and" data-val="ANDROID">Android</button>
+          <button class="seg-btn ios" data-val="IOS">iOS</button>
+        </div>
+      </div>
+      <div class="tbl-wrap" id="dual-table"></div>
+      <div class="callout warn">
+        <strong>iOS Tracking Caveat (New Finding):</strong> Prior to iOS <code>v13.3</code> (PR #537, Sep 11), push notifications woke iOS in headless background mode and fired phantom <code>home</code> page views (~900–1,250/day dropping abruptly to ~450/day on Sep 14). Aug–Sep iOS visitor counts include those background wakes.
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: WHY ANDROID FELL HARDER -->
+  <section class="tab-panel" id="tab-android">
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>How Users Reached Paid Group PDPs From Home</h2>
+            <p class="desc">Splitting <code>home → paid group PDP</code> into direct deep-link pass-through (≤10s, no click) vs organic home browsing.</p>
+          </div>
+          <div class="seg" id="path-plat">
+            <button class="seg-btn active and" data-val="android">Android</button>
+            <button class="seg-btn ios" data-val="swift">iOS</button>
+          </div>
+        </div>
+        <div class="legend" id="path-legend"></div>
+        <div class="chart-box" id="path-chart"></div>
+        <div class="callout neg" id="path-callout"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Logged-In vs Logged-Out Paid Group PDP Reach</h2>
+            <p class="desc">Android's discovery collapse sits disproportionately in Logged-Out (new/acquired/deep-linked) users.</p>
+          </div>
+          <div class="seg" id="li-plat">
+            <button class="seg-btn active and" data-val="android">Android</button>
+            <button class="seg-btn ios" data-val="swift">iOS</button>
+          </div>
+        </div>
+        <div class="legend" id="li-legend"></div>
+        <div class="chart-box" id="li-chart"></div>
+        <div class="callout" id="li-callout"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2>Daily Home Timeline (Aug 15 – Nov 30, 108 Days)</h2>
+          <p class="desc">Pinpoints exact step-changes: Sep 1–2 Google Ads stop + PR #330, Sep 11–14 iOS 13.3 background-boot fix, Sep 19 upsell sheet, Oct 21 PR #349 hotfix.</p>
+        </div>
+        <div class="controls">
+          <div class="seg" id="daily-metric">
+            <button class="seg-btn active" data-val="paid_pct">Home → Paid PDP %</button>
+            <button class="seg-btn" data-val="hm">Daily Home Users</button>
+            <button class="seg-btn" data-val="card_pct">Home → Card Click %</button>
+            <button class="seg-btn" data-val="o3_pct">Home → 1:1 PDP %</button>
+          </div>
+          <div class="seg" id="daily-smooth">
+            <button class="seg-btn active" data-val="7d">7-Day Avg</button>
+            <button class="seg-btn" data-val="raw">Daily Raw</button>
+          </div>
+        </div>
+      </div>
+      <div class="legend" id="daily-legend"></div>
+      <div class="chart-box" id="daily-chart"></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Channel Attribution Delta (Aug → Nov, Buyers &gt;₹50)</h2>
+            <p class="desc">Where the buyer losses sit in <code>PaymentCollectionData</code> UTM channels.</p>
+          </div>
+        </div>
+        <div class="legend" id="chan-legend"></div>
+        <div class="chart-box" id="chan-chart"></div>
+        <div class="callout">
+          <strong>Key contrast:</strong> Android lost <strong>−44</strong> WhatsApp automated (PR #4056 15d cooldown + Oct 13 PR #4332/#4375 + Oct 22 PR #4421 DND filter), <strong>−25</strong> Play organic, <strong>−24</strong> Google Ads (stopped Sep 1), and <strong>−24</strong> Meta Ads (deferred deep link broken Sep–Oct). iOS Meta was <strong>+2</strong> and Google Ads was 0.
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Direct Deep-Link UTMs &amp; Home Rail Attribution</h2>
+            <p class="desc">Toggle between direct pass-through UTMs (no card click) and organic Home rails preceding paid PDPs.</p>
+          </div>
+          <div class="seg" id="rail-view">
+            <button class="seg-btn active" data-val="utm">Direct Deep-Link UTMs</button>
+            <button class="seg-btn" data-val="rails_and">Android Rails</button>
+            <button class="seg-btn" data-val="rails_ios">iOS Rails</button>
+          </div>
+        </div>
+        <div class="tbl-wrap" id="rail-table"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: PRICING, FEES & FUNNEL -->
+  <section class="tab-panel" id="tab-pricing">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2>4-Step Paid Online Group Funnel: Pre-Fee vs 8% Fee vs ₹799 Raise</h2>
+          <p class="desc">Paid STANDARD instances (&gt;₹50): PDP → Book Now (<code>register_click</code>) → Checkout (<code>proceed_checkout</code>) → Paid (<code>register_succeed</code>).</p>
+        </div>
+        <div class="controls">
+          <div class="seg" id="funnel-plat">
+            <button class="seg-btn active and" data-val="android">Android</button>
+            <button class="seg-btn ios" data-val="swift">iOS</button>
+          </div>
+          <div class="seg" id="funnel-mode">
+            <button class="seg-btn active" data-val="fa">1-Session 1st Attempt</button>
+            <button class="seg-btn" data-val="any">Any-Session Unique</button>
+          </div>
+        </div>
+      </div>
+      <div class="funnel-grid" id="funnel-grid"></div>
+      <div class="callout" id="funnel-callout"></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Online Course Price-Band Shift (Jul–Nov)</h2>
+            <p class="desc">Sub-₹900 vanished after the Nov 3 ₹799 hike (₹943 incl. GST + 8% fee ≈ ₹1,007). Only Web absorbed it into ₹900–1,499.</p>
+          </div>
+          <div class="seg" id="pb-plat">
+            <button class="seg-btn active and" data-val="ANDROID">Android</button>
+            <button class="seg-btn ios" data-val="IOS">iOS</button>
+            <button class="seg-btn web" data-val="WEB">Web</button>
+          </div>
+        </div>
+        <div class="legend" id="pb-legend"></div>
+        <div class="chart-box" id="pb-chart"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Payment Gateway Health (Failed-Never-Paid User %)</h2>
+            <p class="desc">Flat at 3.6–4.7% on both apps — rules out Razorpay / SDK checkout failures.</p>
+          </div>
+        </div>
+        <div class="legend" id="fail-legend"></div>
+        <div class="chart-box" id="fail-chart"></div>
+        <div class="callout pos">
+          <strong>Clean bill of health on gateway:</strong> Android failed-never-paid was <strong>3.7% in Nov</strong> vs 4.7% Oct / 4.1% Sep. Android's Nov drop at <code>RC → PC</code> (45.4% → 40.2% any-session) is pre-gateway price/fee abandonment.
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2>Daily Order Run-Rate by Fee &amp; Price Regime (Online Group &gt;₹50)</h2>
+          <p class="desc">Average captured/refunded orders per day across each pricing window.</p>
+        </div>
+      </div>
+      <div class="tbl-wrap" id="runrate-table"></div>
+    </div>
+  </section>
+
+  <!-- TAB 4: INTERNATIONAL & APP VERSIONS -->
+  <section class="tab-panel" id="tab-intl">
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>India vs International Index (Aug 2026 = 100)</h2>
+            <p class="desc">International group buyers dropped −44% to −57% across ALL three platforms, explaining half of iOS's total Aug→Nov loss.</p>
+          </div>
+          <div class="seg" id="geo-view">
+            <button class="seg-btn active" data-val="index">Indexed (Aug = 100)</button>
+            <button class="seg-btn" data-val="counts">Raw Buyers (Apps)</button>
+          </div>
+        </div>
+        <div class="legend" id="geo-legend"></div>
+        <div class="chart-box" id="geo-chart"></div>
+        <div class="callout warn">
+          <strong>Why this matters for iOS:</strong> iOS is 22% international (71 of 330 Aug buyers). <strong>iOS India</strong> was nearly flat Sep → Nov (<code>243 → 232 → 229</code>) with flat CR (<code>11.5% → 11.3%</code>), while <strong>iOS International</strong> lost <code>−31</code> buyers (<code>71 → 40</code>) as CR fell <code>23.1% → 15.9%</code> (<code>z = −2.07</code>) under ~16–17% international platform fees.
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Top International Markets (Aug vs Nov Orders &gt;₹50)</h2>
+            <p class="desc">Broad-based decline across US, UAE, UK, Singapore, Australia &amp; Malaysia.</p>
+          </div>
+        </div>
+        <div class="tbl-wrap" id="country-table"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2>App Version Performance: Separating Build Bugs from Server/Channel Effects</h2>
+          <p class="desc">Any-session Paid PDP → Purchase CR% and Home → Paid PDP % by app build (builds with ≥200 home users).</p>
+        </div>
+        <div class="seg" id="ver-plat">
+          <button class="seg-btn active and" data-val="android">Android (0.10.x–0.12.x)</button>
+          <button class="seg-btn ios" data-val="swift">iOS (13.4–14.3)</button>
+        </div>
+      </div>
+      <div class="tbl-wrap" id="ver-table"></div>
+      <div class="callout" id="ver-callout"></div>
+    </div>
+  </section>
+
+  <!-- TAB 5: SCORECARD & ACTION PLAN -->
+  <section class="tab-panel" id="tab-actions">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2>Root-Cause Attribution Scorecard (Aug → Nov Monthly Impact)</h2>
+          <p class="desc">Every verified driver ranked by platform impact, with code commits, DB counts, and statistical tests.</p>
+        </div>
+        <div class="seg" id="score-filter">
+          <button class="seg-btn active" data-val="all">All Drivers (7)</button>
+          <button class="seg-btn and" data-val="android">Android-Heavy</button>
+          <button class="seg-btn ios" data-val="ios">iOS-Heavy</button>
+          <button class="seg-btn" data-val="shared">Shared / Both</button>
+        </div>
+      </div>
+      <div id="score-list"></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Prioritized Next Actions (Interactive Checklist)</h2>
+            <p class="desc">Click an item to mark reviewed during triage.</p>
+          </div>
+        </div>
+        <div id="action-list"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Repeat Cohort Retention &amp; Incidental Findings</h2>
+            <p class="desc">2-month repurchase rate of prior 3-month app group buyers dropped ~25% relative on both apps.</p>
+          </div>
+        </div>
+        <div class="tbl-wrap" id="cohort-table"></div>
+        <div class="callout warn" style="margin-top:1rem;">
+          <strong>Incidental Data &amp; Tracking Findings:</strong><br/>
+          1. <strong><code>GuestUser.utm</code> stopped populating on Android from Aug:</strong> fell from <code>1,154</code> attributed installs in Jul to <code>15–31/mo</code> Aug–Nov (iOS stayed <code>600–800/mo</code>).<br/>
+          2. <strong>iOS <code>v13.3</code> (Sep 11) fixed headless background booting</strong> that had doubled daily iOS <code>home</code> views in Aug–Sep 13.<br/>
+          3. <strong><code>PCD.repeatOrNewUser</code> never writes <code>'NEW'</code></strong> (0 rows Jun–Nov); always derive true new vs repeat from earliest paid PCD timestamp.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 6: EXPLANATIONS -->
+  <section class="tab-panel" id="tab-explanations">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2>1. Plain-English Guide: "Organic Home Browse" vs "Direct Deep-Link Pass-Through"</h2>
+          <p class="desc">Why Android's Home → Paid Group PDP drop splits into two separate journeys, and what drove the −395 organic browsing drop (29.8% → 26.2%).</p>
+        </div>
+      </div>
+
+      <div class="exp-grid">
+        <div class="exp-box neg">
+          <h3><span>Path A: Direct Deep-Link Pass-Through</span> <span class="badge neg">−925 Android users/mo</span></h3>
+          <p>The user taps an external link (Google ad, Meta ad, WhatsApp link, or Push). On Android, the app flashes the <code>home</code> screen first, then immediately routes to <code>course_page</code> within seconds — with <strong>zero card clicks</strong>.</p>
+          <div class="flow-row">
+            <span class="flow-node">Ad / WA / Push Link</span>
+            <span class="flow-arr">→</span>
+            <span class="flow-node dim">home (≤10s flash)</span>
+            <span class="flow-arr">→</span>
+            <span class="flow-node neg">course_page (no click)</span>
+          </div>
+          <p style="margin-bottom:0;"><strong>Why it fell:</strong> Google Ads stopped Sep 1 (<code>495 → 4</code>), Meta deferred deep links broke in Sep–Oct before PR #349 (<code>1,222 → 568 → 798</code>), and WA automated links fell (<code>456 → 239</code>). This was the <strong>primary</strong> cause of Android's apparent Home → PDP drop.</p>
+        </div>
+
+        <div class="exp-box warn">
+          <h3><span>Path B: Organic Home Browse (<code>via_browse</code>)</span> <span class="badge warn">29.8% → 26.2% (−395/mo)</span></h3>
+          <p>The user opens the app organically, genuinely browses the Home screen, taps a rail card or listing page, and lands on a paid group PDP. On Android this fell from <strong>2,095 (29.8%, Aug) → 1,568 (23.9%, Oct) → 1,700 (26.2%, Nov)</strong>.</p>
+          <div class="flow-row">
+            <span class="flow-node">App Open</span>
+            <span class="flow-arr">→</span>
+            <span class="flow-node">home</span>
+            <span class="flow-arr">→</span>
+            <span class="flow-node warn">card_click / listing</span>
+            <span class="flow-arr">→</span>
+            <span class="flow-node pos">course_page</span>
+          </div>
+          <p style="margin-bottom:0;"><strong>Why it matters:</strong> Smaller than the deep-link collapse, but still a real secondary loss of ~395 paid PDP viewers/month on Android — partially rescued in Nov by the new Deity rail.</p>
+        </div>
+      </div>
+
+      <div class="exp-box accent" style="margin-bottom:0;">
+        <h3>Where the −395 Android Organic Home Browsing Users Went (Aug → Nov)</h3>
+        <ul class="exp-list">
+          <li><strong><code>Group 1A</code> (Hero video carousel at Position 1 on Home): −341 users</strong> (<code>1,039 Aug → 617 Oct → 698 Nov</code>, −33%). On iOS, total <code>Group 1A</code> clicks actually <em>grew</em> <code>+6%</code> while falling <code>−17%</code> on Android (note: position 2 item <code>RailItem 15</code> was also cleared blank on Nov 30).</li>
+          <li><strong>Listing pages (<code>course_listing_page</code> + <code>hybrid_listing_page</code>): −228 users combined</strong> on Android (<code>508 → 395</code> on course listings, <code>182 → 67</code> on hybrid listings). On iOS those combined fell only <code>−57</code> (<code>course_listing_page</code> actually rose <code>+29</code>).</li>
+          <li><strong>Removed group rails:</strong> <em>"Practices That Help You Heal, Not Just Cope"</em> drove <strong>450</strong> Android clickers in Aug and went to <strong>0</strong> from Sep onward; <em>"Group Workshops Picked for you"</em> went <strong>104 → 0</strong>.</li>
+          <li><strong>Home Page Upsell Bottom Sheet (<code>hp_upsell_bs</code>):</strong> Launched Sep 19 and popped up on <strong>2,406 Android Home users in Oct</strong> (37% of Android Home visitors) and <strong>1,797 in Nov</strong>. Except for 4 days of Diwali, every campaign in that sheet promoted <strong>Offline PPP Tour (7344, Sep 19–Oct 15)</strong> or <strong>1:1 sessions (Munisha 361 &amp; Dhanteras tag, Oct 30–Nov 17)</strong> — diverting Home attention away from online paid group courses (Android Home → 1:1 PDP rose <code>10.7% → 14.1%</code> over the same span).</li>
+          <li><strong>What partially rescued Nov (+233 / +239):</strong> The new <strong><em>Seek Blessings From Your Deity</em></strong> rail (launched Nov 2) sent <strong>+233 Android</strong> and <strong>+239 iOS</strong> users directly to paid group PDPs in Nov — lifting Android's organic browse back up from <code>23.9% (Oct)</code> to <code>26.2% (Nov)</code>.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2>2. How the WhatsApp Releases Impact Paid Group Purchases (Real Loss vs Attribution Mirage)</h2>
+          <p class="desc">Breaking down PR #4375 + #4380 (Oct 13, authored Sep 30) separately from the <code>same_leader_crm</code> throttles (PR #4056 Aug 28, PR #4332 Oct 13, PR #4421 Oct 22).</p>
+        </div>
+      </div>
+
+      <div class="callout" style="margin-top:0; margin-bottom:1rem;">
+        <strong>Key DB Context First:</strong> In Oct–Nov, <strong>0</strong> paid <code>STANDARD</code> courses have <code>appOnly = true</code>, whereas <strong>287 free <code>STANDARD</code> instances</strong> (Daily SoulSync &amp; free workshops) have <code>appOnly = true</code>. Those free sessions act as the top-of-funnel feeder that brings users into the app, where they later buy paid group sessions.
+      </div>
+
+      <div class="exp-grid">
+        <div class="exp-box warn">
+          <h3><span>PR #4375 + #4380 (Oct 13): Effect A — Attribution Mirage</span> <span class="badge warn">Shifts channel bucket</span></h3>
+          <p><strong>What changed:</strong> <code>REGISTER_SUCCEED</code> (all <code>STANDARD</code> courses) and <code>appOnly</code> pre-session / recording WhatsApp reminders switched from UTM-tagged course/module URLs to static Singular links (<code>go.soulsensei.in/Ey9b6/jkmm/s4yl</code> → Upcoming Library tab, and Recording tab) with <strong>no per-campaign UTMs</strong>.</p>
+          <p style="margin-bottom:0;"><strong>Impact on numbers:</strong> Before Oct 13, if a free-session user clicked their reminder and bought a paid course in-app, PCD credited <code>pre_session_reminder</code> or <code>next_day_feedback</code>. After Oct 13, those same buyers lose WA UTM params and land in <strong><code>No UTM</code></strong> — which is why Android <code>No UTM</code> actually <em>rose</em> (<code>119 Aug → 128 Sep → 130 Oct</code>) while <code>next_day_feedback</code> dropped <code>3 (Oct 1–12) → 0 (Oct 13–31)</code>. <strong>Does not reduce total revenue by itself, just hides WA attribution.</strong></p>
+        </div>
+
+        <div class="exp-box neg">
+          <h3><span>PR #4375 + #4380 (Oct 13): Effect B — Real Friction</span> <span class="badge neg">Hurts Web → App activation</span></h3>
+          <ul class="exp-list">
+            <li><strong>Stripping <code>?spk=</code> passkey auto-login (PR #4380):</strong> Removed from <code>REGISTER_SUCCEED</code> (all <code>STANDARD</code> courses, paid + free) and <code>appOnly</code> reminders. Users who registered on <strong>Web</strong> (e.g., Meta ads) and tap their WA link to open the app now hit a manual login/OTP screen instead of auto-logging in — lowering Web → App activation and repeat app buys.</li>
+            <li><strong>Landing on Upcoming Library vs Course/Module page:</strong> Shows only the user's booked list rather than leader/course context, mildly reducing incidental browsing of other sessions.</li>
+            <li><strong><code>FREE_ATTENDEE_PAID_PITCH_SENT_V2</code> / <code>PRE_PAID_REMINDER_V2</code>:</strong> Direct free-to-paid upsell templates. Small baseline volume (~1–3 buyers/mo; <code>free_to_paid_post_30</code> went <code>3</code> Oct 1–12 → <code>0</code> Oct 13–31 → <code>1</code> Nov), so minor overall impact, though worth verifying template mappings.</li>
+            <li><strong>1:1 reminders (<code>one-on-one-notif.service.ts</code>):</strong> Affect 1:1 only (1:1 surged on both apps) — no negative impact on group.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="exp-box neg" style="margin-bottom:1rem;">
+        <h3><span>Where the BIG, 100% Real WhatsApp Purchase Loss Actually Came From: <code>same_leader_crm</code></span> <span class="badge neg">−43 real buyers/mo company-wide</span></h3>
+        <p>Unlike transactional reminders, <strong><code>same_leader_crm</code> is a direct paid-group sales message</strong> sent to a leader's past buyers when that leader has a new session. Three sequential backend changes suppressed it sharply across <strong>every platform</strong>:</p>
+        <div class="flow-row">
+          <span class="flow-node warn">Aug 28 • PR #4056: 15-day global cooldown</span>
+          <span class="flow-arr">→</span>
+          <span class="flow-node neg">Oct 13 • PR #4332: Moved send from session creation to 2h before start</span>
+          <span class="flow-arr">→</span>
+          <span class="flow-node neg">Oct 22 • PR #4421: Blocked DND users</span>
+        </div>
+        <p style="margin-bottom:0;">Moving the trigger from <em>60 min after session creation</em> (days/weeks of lead time) to <strong>just 2 hours before start</strong> left past buyers almost no time to see the message, clear their schedule, and buy. Result: <code>same_leader_crm</code> buyers collapsed on <strong>Android (19 → 10 → 5 → 5)</strong>, <strong>iOS (11 → 14 → 1 → 2)</strong>, and <strong>Web (22 → 10 → 6 → 2)</strong>.</p>
+      </div>
+
+      <div class="card-head" style="margin-top:0.5rem; margin-bottom:0.6rem;">
+        <div>
+          <h2 style="font-size:0.95rem;">Android WhatsApp Automated Campaigns: Before vs After Oct 13 (Group Buyers &gt;₹50)</h2>
+          <p class="desc">Exact PCD distinct buyers split around the Oct 13 production deploy date.</p>
+        </div>
+      </div>
+      <div class="tbl-wrap" id="wa-split-table"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2>3. Quick Glossary &amp; Reading Guide</h2>
+          <p class="desc">Key metric definitions and tracking caveats used across Tabs 1–5.</p>
+        </div>
+      </div>
+      <div class="gloss-grid">
+        <div class="gloss-card">
+          <div class="gloss-term">Why "&gt;₹50" Online Group?</div>
+          <p class="gloss-def">Excludes the ₹39 Daily SoulSync A/B test courses (launched Nov 12 / Nov 27) so ₹39 test registrations don't inflate Nov paid group counts and mask the real decline in regular paid group courses.</p>
+        </div>
+        <div class="gloss-card">
+          <div class="gloss-term">Ratio View vs 1-Session Funnel</div>
+          <p class="gloss-def"><strong>Ratio View</strong> = DB distinct buyers ÷ Mixpanel monthly app visitors (captures all buyers, including those who return in a later session). <strong>1-Session 1st Attempt</strong> = standard Mixpanel unique funnel (only credits a user's first step-1 session of the period). Both are shown side by side.</p>
+        </div>
+        <div class="gloss-card">
+          <div class="gloss-term">iOS v13.3 Headless Boot Cliff (Sep 14)</div>
+          <p class="gloss-def">Before iOS <code>v13.3</code> (PR #537, Sep 11), push notifications woke iOS in headless background mode and fired phantom <code>home</code> page views (~900–1,250/day dropping abruptly to ~450/day on Sep 14). That's why iOS <code>home → PDP %</code> jumps vertically on Sep 14 on Tab 2's daily chart.</p>
+        </div>
+        <div class="gloss-card">
+          <div class="gloss-term">True New vs Repeat Buyers</div>
+          <p class="gloss-def"><code>PaymentCollectionData.repeatOrNewUser</code> never records <code>'NEW'</code> (0 rows Jun–Nov). All New vs Repeat splits in this report are computed from each user's earliest-ever captured paid row across all history.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <span>Sources: Prod Postgres DB2 (read-only) • Mixpanel Project 3191947 (30-min sessions, fresh Dec 1 paid-STANDARD list) • GitHub (soulsamaandroid, soulsamaiOS, monorepo)</span>
+    <span>Generated 2026-12-02 • Self-contained offline report</span>
+  </footer>
+</div>
+
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+(function() {
+  'use strict';
+
+  const DATA = {"generated_at":"2026-12-02","monthly_db":{"ANDROID":{"2026-06":{"grp50_u":272,"grp_all_u":274,"std50_u":260,"off_u":14,"o3_u":63,"all_u":331,"grp50_ord":312,"grp50_rev":393904,"new_paid_u":127,"rep_paid_u":145},"2026-07":{"grp50_u":429,"grp_all_u":429,"std50_u":420,"off_u":13,"o3_u":93,"all_u":504,"grp50_ord":559,"grp50_rev":663384,"new_paid_u":225,"rep_paid_u":204},"2026-08":{"grp50_u":380,"grp_all_u":380,"std50_u":366,"off_u":18,"o3_u":116,"all_u":475,"grp50_ord":494,"grp50_rev":663667,"new_paid_u":154,"rep_paid_u":226},"2026-09":{"grp50_u":329,"grp_all_u":329,"std50_u":311,"off_u":22,"o3_u":128,"all_u":449,"grp50_ord":408,"grp50_rev":539842,"new_paid_u":94,"rep_paid_u":235},"2026-10":{"grp50_u":302,"grp_all_u":303,"std50_u":281,"off_u":23,"o3_u":114,"all_u":402,"grp50_ord":365,"grp50_rev":519753,"new_paid_u":82,"rep_paid_u":220},"2026-11":{"grp50_u":259,"grp_all_u":266,"std50_u":232,"off_u":29,"o3_u":141,"all_u":393,"grp50_ord":307,"grp50_rev":476521,"new_paid_u":82,"rep_paid_u":177}},"IOS":{"2026-06":{"grp50_u":279,"grp_all_u":279,"std50_u":249,"off_u":34,"o3_u":125,"all_u":391,"grp50_ord":349,"grp50_rev":584096,"new_paid_u":107,"rep_paid_u":172},"2026-07":{"grp50_u":360,"grp_all_u":360,"std50_u":332,"off_u":34,"o3_u":129,"all_u":468,"grp50_ord":451,"grp50_rev":735192,"new_paid_u":167,"rep_paid_u":193},"2026-08":{"grp50_u":330,"grp_all_u":330,"std50_u":312,"off_u":21,"o3_u":141,"all_u":452,"grp50_ord":417,"grp50_rev":570958,"new_paid_u":114,"rep_paid_u":216},"2026-09":{"grp50_u":306,"grp_all_u":307,"std50_u":287,"off_u":21,"o3_u":170,"all_u":473,"grp50_ord":370,"grp50_rev":525929,"new_paid_u":80,"rep_paid_u":226},"2026-10":{"grp50_u":278,"grp_all_u":279,"std50_u":258,"off_u":26,"o3_u":200,"all_u":469,"grp50_ord":352,"grp50_rev":552080,"new_paid_u":86,"rep_paid_u":192},"2026-11":{"grp50_u":269,"grp_all_u":273,"std50_u":240,"off_u":32,"o3_u":253,"all_u":515,"grp50_ord":325,"grp50_rev":560563,"new_paid_u":81,"rep_paid_u":188}},"WEB":{"2026-06":{"grp50_u":2754,"grp_all_u":2757,"std50_u":2401,"off_u":384,"o3_u":334,"all_u":3078,"grp50_ord":2954,"grp50_rev":4761670,"new_paid_u":2095,"rep_paid_u":659},"2026-07":{"grp50_u":4505,"grp_all_u":4507,"std50_u":4213,"off_u":331,"o3_u":329,"all_u":4806,"grp50_ord":4874,"grp50_rev":6294648,"new_paid_u":3571,"rep_paid_u":934},"2026-08":{"grp50_u":3313,"grp_all_u":3314,"std50_u":2997,"off_u":339,"o3_u":478,"all_u":3774,"grp50_ord":3504,"grp50_rev":5158761,"new_paid_u":2553,"rep_paid_u":760},"2026-09":{"grp50_u":3209,"grp_all_u":3211,"std50_u":2734,"off_u":499,"o3_u":538,"all_u":3734,"grp50_ord":3421,"grp50_rev":5988952,"new_paid_u":2433,"rep_paid_u":776},"2026-10":{"grp50_u":3278,"grp_all_u":3279,"std50_u":2872,"off_u":440,"o3_u":560,"all_u":3824,"grp50_ord":3474,"grp50_rev":5897511,"new_paid_u":2447,"rep_paid_u":831},"2026-11":{"grp50_u":3752,"grp_all_u":3766,"std50_u":3233,"off_u":550,"o3_u":744,"all_u":4485,"grp50_ord":3939,"grp50_rev":6930586,"new_paid_u":2922,"rep_paid_u":830}}},"weekly":[{"wk":"2026-08-03","and_u":136,"and_std":136,"and_ord":159,"ios_u":148,"ios_std":148,"ios_ord":164,"web_u":1062},{"wk":"2026-08-10","and_u":106,"and_std":97,"and_ord":118,"ios_u":72,"ios_std":64,"ios_ord":76,"web_u":862},{"wk":"2026-08-17","and_u":85,"and_std":80,"and_ord":94,"ios_u":73,"ios_std":64,"ios_ord":79,"web_u":629},{"wk":"2026-08-24","and_u":86,"and_std":82,"and_ord":93,"ios_u":68,"ios_std":64,"ios_ord":70,"web_u":672},{"wk":"2026-08-31","and_u":95,"and_std":89,"and_ord":116,"ios_u":92,"ios_std":85,"ios_ord":95,"web_u":672},{"wk":"2026-09-07","and_u":94,"and_std":87,"and_ord":103,"ios_u":98,"ios_std":93,"ios_ord":106,"web_u":917},{"wk":"2026-09-14","and_u":71,"and_std":69,"and_ord":73,"ios_u":72,"ios_std":71,"ios_ord":79,"web_u":617},{"wk":"2026-09-21","and_u":82,"and_std":78,"and_ord":94,"ios_u":59,"ios_std":54,"ios_ord":64,"web_u":803},{"wk":"2026-09-28","and_u":78,"and_std":73,"and_ord":86,"ios_u":80,"ios_std":75,"ios_ord":90,"web_u":899},{"wk":"2026-10-05","and_u":63,"and_std":58,"and_ord":71,"ios_u":71,"ios_std":65,"ios_ord":77,"web_u":834},{"wk":"2026-10-12","and_u":87,"and_std":83,"and_ord":95,"ios_u":66,"ios_std":63,"ios_ord":75,"web_u":832},{"wk":"2026-10-19","and_u":82,"and_std":79,"and_ord":85,"ios_u":82,"ios_std":77,"ios_ord":93,"web_u":843},{"wk":"2026-10-26","and_u":61,"and_std":56,"and_ord":67,"ios_u":55,"ios_std":48,"ios_ord":57,"web_u":505},{"wk":"2026-11-02","and_u":60,"and_std":55,"and_ord":68,"ios_u":59,"ios_std":50,"ios_ord":64,"web_u":712},{"wk":"2026-11-09","and_u":68,"and_std":59,"and_ord":69,"ios_u":61,"ios_std":55,"ios_ord":67,"web_u":912},{"wk":"2026-11-16","and_u":65,"and_std":60,"and_ord":68,"ios_u":67,"ios_std":63,"ios_ord":76,"web_u":1144},{"wk":"2026-11-23","and_u":80,"and_std":71,"and_ord":87,"ios_u":90,"ios_std":80,"ios_ord":101,"web_u":928}],"channels":{"ANDROID":{"Email":{"2026-07":8,"2026-08":7,"2026-09":7,"2026-10":5,"2026-11":1},"Google Ads":{"2026-07":26,"2026-08":24,"2026-09":4,"2026-10":0,"2026-11":0},"Leader self-promo":{"2026-07":6,"2026-08":15,"2026-09":15,"2026-10":12,"2026-11":4},"Meta Ads":{"2026-07":111,"2026-08":94,"2026-09":61,"2026-10":75,"2026-11":70},"No UTM (direct/organic)":{"2026-07":141,"2026-08":119,"2026-09":128,"2026-10":130,"2026-11":112},"Other":{"2026-07":3,"2026-08":6,"2026-09":3,"2026-10":4,"2026-11":7},"Play Store organic":{"2026-07":45,"2026-08":34,"2026-09":24,"2026-10":13,"2026-11":9},"Push notifications":{"2026-07":53,"2026-08":49,"2026-09":58,"2026-10":41,"2026-11":36},"WhatsApp automated":{"2026-07":58,"2026-08":68,"2026-09":54,"2026-10":36,"2026-11":24},"WhatsApp other":{"2026-07":41,"2026-08":16,"2026-09":12,"2026-10":10,"2026-11":14}},"IOS":{"Email":{"2026-07":4,"2026-08":2,"2026-09":3,"2026-10":1,"2026-11":0},"Google Ads":{"2026-07":1,"2026-08":0,"2026-09":0,"2026-10":1,"2026-11":0},"Leader self-promo":{"2026-07":3,"2026-08":10,"2026-09":12,"2026-10":6,"2026-11":4},"Meta Ads":{"2026-07":15,"2026-08":19,"2026-09":14,"2026-10":24,"2026-11":21},"No UTM (direct/organic)":{"2026-07":285,"2026-08":258,"2026-09":226,"2026-10":205,"2026-11":215},"Other":{"2026-07":8,"2026-08":12,"2026-09":11,"2026-10":12,"2026-11":3},"Push notifications":{"2026-07":23,"2026-08":19,"2026-09":17,"2026-10":17,"2026-11":14},"WhatsApp automated":{"2026-07":26,"2026-08":19,"2026-09":26,"2026-10":12,"2026-11":10},"WhatsApp other":{"2026-07":12,"2026-08":4,"2026-09":5,"2026-10":12,"2026-11":11}}},"price_bands":{"ANDROID":{"DSS <=Rs50":{"2026-07":0,"2026-08":0,"2026-09":0,"2026-10":5,"2026-11":15},"Rs1500+":{"2026-07":41,"2026-08":28,"2026-09":57,"2026-10":34,"2026-11":37},"Rs51-899":{"2026-07":102,"2026-08":104,"2026-09":90,"2026-10":60,"2026-11":6},"Rs900-1499":{"2026-07":435,"2026-08":374,"2026-09":251,"2026-10":256,"2026-11":243}},"IOS":{"DSS <=Rs50":{"2026-07":0,"2026-08":0,"2026-09":1,"2026-10":1,"2026-11":5},"Rs1500+":{"2026-07":44,"2026-08":35,"2026-09":80,"2026-10":44,"2026-11":48},"Rs51-899":{"2026-07":81,"2026-08":72,"2026-09":63,"2026-10":52,"2026-11":12},"Rs900-1499":{"2026-07":308,"2026-08":302,"2026-09":220,"2026-10":253,"2026-11":243}},"WEB":{"DSS <=Rs50":{"2026-07":1,"2026-08":1,"2026-09":3,"2026-10":1,"2026-11":14},"Rs1500+":{"2026-07":360,"2026-08":167,"2026-09":408,"2026-10":187,"2026-11":253},"Rs51-899":{"2026-07":507,"2026-08":357,"2026-09":265,"2026-10":220,"2026-11":48},"Rs900-1499":{"2026-07":3682,"2026-08":2664,"2026-09":2254,"2026-10":2645,"2026-11":3102}}},"failures":{"ANDROID":[{"mo":"2026-07","attempted":465,"paid":429,"fail_only":36,"dropoff_pct":7.7},{"mo":"2026-08","attempted":394,"paid":380,"fail_only":14,"dropoff_pct":3.6},{"mo":"2026-09","attempted":343,"paid":329,"fail_only":14,"dropoff_pct":4.1},{"mo":"2026-10","attempted":317,"paid":302,"fail_only":15,"dropoff_pct":4.7},{"mo":"2026-11","attempted":269,"paid":259,"fail_only":10,"dropoff_pct":3.7}],"IOS":[{"mo":"2026-07","attempted":369,"paid":360,"fail_only":9,"dropoff_pct":2.4},{"mo":"2026-08","attempted":348,"paid":330,"fail_only":18,"dropoff_pct":5.2},{"mo":"2026-09","attempted":316,"paid":306,"fail_only":10,"dropoff_pct":3.2},{"mo":"2026-10","attempted":290,"paid":278,"fail_only":12,"dropoff_pct":4.1},{"mo":"2026-11","attempted":279,"paid":269,"fail_only":10,"dropoff_pct":3.6}],"WEB":[{"mo":"2026-07","attempted":4735,"paid":4505,"fail_only":230,"dropoff_pct":4.9},{"mo":"2026-08","attempted":3525,"paid":3313,"fail_only":212,"dropoff_pct":6.0},{"mo":"2026-09","attempted":3461,"paid":3209,"fail_only":252,"dropoff_pct":7.3},{"mo":"2026-10","attempted":3496,"paid":3278,"fail_only":218,"dropoff_pct":6.2},{"mo":"2026-11","attempted":4053,"paid":3752,"fail_only":301,"dropoff_pct":7.4}]},"geo_db":{"ANDROID":{"INDIA":{"2026-07":408,"2026-08":358,"2026-09":302,"2026-10":286,"2026-11":249},"INTL":{"2026-07":22,"2026-08":23,"2026-09":27,"2026-10":16,"2026-11":10}},"IOS":{"INDIA":{"2026-07":312,"2026-08":261,"2026-09":243,"2026-10":232,"2026-11":229},"INTL":{"2026-07":49,"2026-08":71,"2026-09":64,"2026-10":46,"2026-11":40}},"WEB":{"INDIA":{"2026-07":4353,"2026-08":3139,"2026-09":3092,"2026-10":3171,"2026-11":3655},"INTL":{"2026-07":153,"2026-08":175,"2026-09":118,"2026-10":109,"2026-11":97}}},"intl_countries":[{"country":"United States","ios_aug":33,"ios_nov":25,"and_aug":8,"and_nov":7,"web_aug":43,"web_nov":23},{"country":"United Arab Emirates","ios_aug":9,"ios_nov":2,"and_aug":1,"and_nov":0,"web_aug":39,"web_nov":21},{"country":"United Kingdom","ios_aug":9,"ios_nov":5,"and_aug":4,"and_nov":6,"web_aug":21,"web_nov":9},{"country":"Australia","ios_aug":7,"ios_nov":2,"and_aug":6,"and_nov":0,"web_aug":12,"web_nov":5},{"country":"Canada","ios_aug":6,"ios_nov":6,"and_aug":2,"and_nov":0,"web_aug":12,"web_nov":7},{"country":"Singapore","ios_aug":7,"ios_nov":2,"and_aug":1,"and_nov":0,"web_aug":5,"web_nov":1},{"country":"Germany","ios_aug":1,"ios_nov":0,"and_aug":2,"and_nov":0,"web_aug":8,"web_nov":2},{"country":"Malaysia","ios_aug":6,"ios_nov":1,"and_aug":3,"and_nov":0,"web_aug":1,"web_nov":1},{"country":"Oman","ios_aug":2,"ios_nov":3,"and_aug":1,"and_nov":0,"web_aug":2,"web_nov":4}],"daily_mp":[{"date":"2026-08-15","and_hm":479,"and_paid_pct":33.8,"and_card_pct":45.7,"and_o3_pct":16.1,"ios_hm":756,"ios_paid_pct":10.3,"ios_card_pct":24.2,"ios_o3_pct":7.7},{"date":"2026-08-16","and_hm":449,"and_paid_pct":42.8,"and_card_pct":47.9,"and_o3_pct":16.0,"ios_hm":443,"ios_paid_pct":18.5,"ios_card_pct":42.9,"ios_o3_pct":11.3},{"date":"2026-08-17","and_hm":512,"and_paid_pct":36.5,"and_card_pct":44.5,"and_o3_pct":15.2,"ios_hm":437,"ios_paid_pct":21.5,"ios_card_pct":53.8,"ios_o3_pct":11.0},{"date":"2026-08-18","and_hm":691,"and_paid_pct":40.4,"and_card_pct":51.1,"and_o3_pct":12.6,"ios_hm":824,"ios_paid_pct":17.7,"ios_card_pct":38.3,"ios_o3_pct":7.8},{"date":"2026-08-19","and_hm":555,"and_paid_pct":34.8,"and_card_pct":44.1,"and_o3_pct":15.3,"ios_hm":579,"ios_paid_pct":19.0,"ios_card_pct":40.2,"ios_o3_pct":11.9},{"date":"2026-08-20","and_hm":495,"and_paid_pct":40.8,"and_card_pct":44.0,"and_o3_pct":15.6,"ios_hm":487,"ios_paid_pct":18.5,"ios_card_pct":42.5,"ios_o3_pct":13.8},{"date":"2026-08-21","and_hm":438,"and_paid_pct":42.0,"and_card_pct":48.2,"and_o3_pct":10.5,"ios_hm":871,"ios_paid_pct":9.4,"ios_card_pct":21.1,"ios_o3_pct":7.3},{"date":"2026-08-22","and_hm":488,"and_paid_pct":27.9,"and_card_pct":47.3,"and_o3_pct":16.6,"ios_hm":894,"ios_paid_pct":6.9,"ios_card_pct":19.5,"ios_o3_pct":7.2},{"date":"2026-08-23","and_hm":421,"and_paid_pct":32.8,"and_card_pct":51.3,"and_o3_pct":17.3,"ios_hm":776,"ios_paid_pct":8.4,"ios_card_pct":21.4,"ios_o3_pct":7.2},{"date":"2026-08-24","and_hm":488,"and_paid_pct":43.4,"and_card_pct":50.2,"and_o3_pct":16.0,"ios_hm":843,"ios_paid_pct":11.6,"ios_card_pct":25.7,"ios_o3_pct":8.3},{"date":"2026-08-25","and_hm":462,"and_paid_pct":44.4,"and_card_pct":50.9,"and_o3_pct":16.5,"ios_hm":530,"ios_paid_pct":18.7,"ios_card_pct":35.1,"ios_o3_pct":9.1},{"date":"2026-08-26","and_hm":447,"and_paid_pct":38.7,"and_card_pct":50.1,"and_o3_pct":19.9,"ios_hm":468,"ios_paid_pct":20.9,"ios_card_pct":43.6,"ios_o3_pct":14.5},{"date":"2026-08-27","and_hm":575,"and_paid_pct":42.4,"and_card_pct":45.6,"and_o3_pct":20.3,"ios_hm":1028,"ios_paid_pct":10.2,"ios_card_pct":21.8,"ios_o3_pct":7.4},{"date":"2026-08-28","and_hm":600,"and_paid_pct":42.8,"and_card_pct":52.8,"and_o3_pct":15.8,"ios_hm":979,"ios_paid_pct":11.0,"ios_card_pct":21.9,"ios_o3_pct":5.2},{"date":"2026-08-29","and_hm":454,"and_paid_pct":29.3,"and_card_pct":43.6,"and_o3_pct":17.2,"ios_hm":863,"ios_paid_pct":9.6,"ios_card_pct":23.6,"ios_o3_pct":7.5},{"date":"2026-08-30","and_hm":467,"and_paid_pct":33.0,"and_card_pct":49.0,"and_o3_pct":21.4,"ios_hm":894,"ios_paid_pct":10.7,"ios_card_pct":24.9,"ios_o3_pct":10.1},{"date":"2026-08-31","and_hm":501,"and_paid_pct":41.9,"and_card_pct":45.5,"and_o3_pct":15.0,"ios_hm":874,"ios_paid_pct":11.3,"ios_card_pct":26.1,"ios_o3_pct":6.9},{"date":"2026-09-01","and_hm":523,"and_paid_pct":38.8,"and_card_pct":48.8,"and_o3_pct":14.7,"ios_hm":971,"ios_paid_pct":11.7,"ios_card_pct":28.4,"ios_o3_pct":6.7},{"date":"2026-09-02","and_hm":559,"and_paid_pct":33.1,"and_card_pct":45.6,"and_o3_pct":14.3,"ios_hm":956,"ios_paid_pct":9.3,"ios_card_pct":23.5,"ios_o3_pct":5.0},{"date":"2026-09-03","and_hm":467,"and_paid_pct":34.0,"and_card_pct":46.3,"and_o3_pct":17.6,"ios_hm":950,"ios_paid_pct":10.5,"ios_card_pct":21.8,"ios_o3_pct":4.7},{"date":"2026-09-04","and_hm":385,"and_paid_pct":32.7,"and_card_pct":51.2,"and_o3_pct":19.7,"ios_hm":831,"ios_paid_pct":8.2,"ios_card_pct":20.8,"ios_o3_pct":6.6},{"date":"2026-09-05","and_hm":550,"and_paid_pct":38.4,"and_card_pct":44.2,"and_o3_pct":14.2,"ios_hm":999,"ios_paid_pct":9.0,"ios_card_pct":22.4,"ios_o3_pct":6.2},{"date":"2026-09-06","and_hm":546,"and_paid_pct":37.7,"and_card_pct":51.8,"and_o3_pct":18.7,"ios_hm":914,"ios_paid_pct":9.1,"ios_card_pct":29.8,"ios_o3_pct":9.6},{"date":"2026-09-07","and_hm":511,"and_paid_pct":36.2,"and_card_pct":51.3,"and_o3_pct":15.9,"ios_hm":899,"ios_paid_pct":10.3,"ios_card_pct":25.8,"ios_o3_pct":9.2},{"date":"2026-09-08","and_hm":507,"and_paid_pct":33.9,"and_card_pct":50.7,"and_o3_pct":14.0,"ios_hm":893,"ios_paid_pct":12.0,"ios_card_pct":26.4,"ios_o3_pct":8.0},{"date":"2026-09-09","and_hm":484,"and_paid_pct":31.4,"and_card_pct":47.7,"and_o3_pct":13.0,"ios_hm":954,"ios_paid_pct":11.4,"ios_card_pct":25.8,"ios_o3_pct":7.7},{"date":"2026-09-10","and_hm":650,"and_paid_pct":36.6,"and_card_pct":50.0,"and_o3_pct":15.8,"ios_hm":1153,"ios_paid_pct":11.9,"ios_card_pct":28.4,"ios_o3_pct":6.3},{"date":"2026-09-11","and_hm":697,"and_paid_pct":33.3,"and_card_pct":50.2,"and_o3_pct":14.6,"ios_hm":1249,"ios_paid_pct":10.9,"ios_card_pct":25.5,"ios_o3_pct":7.4},{"date":"2026-09-12","and_hm":522,"and_paid_pct":29.9,"and_card_pct":41.6,"and_o3_pct":13.8,"ios_hm":1086,"ios_paid_pct":6.3,"ios_card_pct":17.4,"ios_o3_pct":5.4},{"date":"2026-09-13","and_hm":411,"and_paid_pct":35.8,"and_card_pct":47.4,"and_o3_pct":20.0,"ios_hm":813,"ios_paid_pct":8.2,"ios_card_pct":22.3,"ios_o3_pct":7.6},{"date":"2026-09-14","and_hm":410,"and_paid_pct":36.1,"and_card_pct":45.9,"and_o3_pct":12.9,"ios_hm":450,"ios_paid_pct":13.8,"ios_card_pct":33.6,"ios_o3_pct":9.6},{"date":"2026-09-15","and_hm":488,"and_paid_pct":32.0,"and_card_pct":42.6,"and_o3_pct":12.5,"ios_hm":416,"ios_paid_pct":18.8,"ios_card_pct":45.0,"ios_o3_pct":14.7},{"date":"2026-09-16","and_hm":555,"and_paid_pct":36.6,"and_card_pct":50.3,"and_o3_pct":15.1,"ios_hm":505,"ios_paid_pct":25.0,"ios_card_pct":54.9,"ios_o3_pct":15.0},{"date":"2026-09-17","and_hm":528,"and_paid_pct":33.9,"and_card_pct":47.9,"and_o3_pct":14.2,"ios_hm":420,"ios_paid_pct":22.1,"ios_card_pct":56.9,"ios_o3_pct":12.9},{"date":"2026-09-18","and_hm":493,"and_paid_pct":30.6,"and_card_pct":43.2,"and_o3_pct":14.6,"ios_hm":415,"ios_paid_pct":20.0,"ios_card_pct":47.7,"ios_o3_pct":11.8},{"date":"2026-09-19","and_hm":450,"and_paid_pct":32.2,"and_card_pct":44.4,"and_o3_pct":19.8,"ios_hm":359,"ios_paid_pct":17.0,"ios_card_pct":49.9,"ios_o3_pct":17.0},{"date":"2026-09-20","and_hm":382,"and_paid_pct":24.9,"and_card_pct":46.1,"and_o3_pct":19.6,"ios_hm":318,"ios_paid_pct":18.9,"ios_card_pct":55.7,"ios_o3_pct":19.2},{"date":"2026-09-21","and_hm":493,"and_paid_pct":29.2,"and_card_pct":46.9,"and_o3_pct":15.0,"ios_hm":434,"ios_paid_pct":24.4,"ios_card_pct":54.8,"ios_o3_pct":16.1},{"date":"2026-09-22","and_hm":557,"and_paid_pct":32.3,"and_card_pct":47.6,"and_o3_pct":15.4,"ios_hm":470,"ios_paid_pct":19.4,"ios_card_pct":54.7,"ios_o3_pct":16.4},{"date":"2026-09-23","and_hm":519,"and_paid_pct":33.1,"and_card_pct":45.7,"and_o3_pct":13.1,"ios_hm":399,"ios_paid_pct":20.6,"ios_card_pct":58.6,"ios_o3_pct":17.8},{"date":"2026-09-24","and_hm":496,"and_paid_pct":33.7,"and_card_pct":48.8,"and_o3_pct":15.9,"ios_hm":394,"ios_paid_pct":22.8,"ios_card_pct":55.6,"ios_o3_pct":15.2},{"date":"2026-09-25","and_hm":511,"and_paid_pct":29.0,"and_card_pct":51.3,"and_o3_pct":14.9,"ios_hm":457,"ios_paid_pct":22.8,"ios_card_pct":58.4,"ios_o3_pct":14.0},{"date":"2026-09-26","and_hm":514,"and_paid_pct":29.8,"and_card_pct":46.3,"and_o3_pct":17.7,"ios_hm":416,"ios_paid_pct":18.8,"ios_card_pct":57.5,"ios_o3_pct":20.4},{"date":"2026-09-27","and_hm":497,"and_paid_pct":29.8,"and_card_pct":45.5,"and_o3_pct":13.1,"ios_hm":437,"ios_paid_pct":20.8,"ios_card_pct":61.1,"ios_o3_pct":16.5},{"date":"2026-09-28","and_hm":493,"and_paid_pct":30.6,"and_card_pct":48.1,"and_o3_pct":13.6,"ios_hm":362,"ios_paid_pct":23.8,"ios_card_pct":60.2,"ios_o3_pct":17.1},{"date":"2026-09-29","and_hm":525,"and_paid_pct":30.3,"and_card_pct":45.7,"and_o3_pct":12.0,"ios_hm":380,"ios_paid_pct":26.6,"ios_card_pct":61.1,"ios_o3_pct":16.3},{"date":"2026-09-30","and_hm":499,"and_paid_pct":31.1,"and_card_pct":49.7,"and_o3_pct":14.2,"ios_hm":397,"ios_paid_pct":24.2,"ios_card_pct":57.2,"ios_o3_pct":17.1},{"date":"2026-10-01","and_hm":690,"and_paid_pct":31.6,"and_card_pct":51.9,"and_o3_pct":13.6,"ios_hm":636,"ios_paid_pct":26.1,"ios_card_pct":61.6,"ios_o3_pct":15.7},{"date":"2026-10-02","and_hm":560,"and_paid_pct":28.9,"and_card_pct":50.5,"and_o3_pct":12.3,"ios_hm":472,"ios_paid_pct":21.6,"ios_card_pct":61.9,"ios_o3_pct":14.6},{"date":"2026-10-03","and_hm":587,"and_paid_pct":24.0,"and_card_pct":50.4,"and_o3_pct":17.2,"ios_hm":482,"ios_paid_pct":15.4,"ios_card_pct":57.5,"ios_o3_pct":16.6},{"date":"2026-10-04","and_hm":488,"and_paid_pct":21.1,"and_card_pct":49.0,"and_o3_pct":15.0,"ios_hm":383,"ios_paid_pct":17.5,"ios_card_pct":54.0,"ios_o3_pct":17.2},{"date":"2026-10-05","and_hm":513,"and_paid_pct":25.3,"and_card_pct":51.5,"and_o3_pct":12.5,"ios_hm":491,"ios_paid_pct":23.0,"ios_card_pct":59.9,"ios_o3_pct":16.7},{"date":"2026-10-06","and_hm":518,"and_paid_pct":29.9,"and_card_pct":51.7,"and_o3_pct":14.1,"ios_hm":436,"ios_paid_pct":24.3,"ios_card_pct":61.5,"ios_o3_pct":15.8},{"date":"2026-10-07","and_hm":482,"and_paid_pct":30.5,"and_card_pct":49.0,"and_o3_pct":14.5,"ios_hm":392,"ios_paid_pct":23.5,"ios_card_pct":57.9,"ios_o3_pct":15.6},{"date":"2026-10-08","and_hm":424,"and_paid_pct":25.7,"and_card_pct":44.8,"and_o3_pct":10.8,"ios_hm":343,"ios_paid_pct":22.4,"ios_card_pct":56.6,"ios_o3_pct":13.1},{"date":"2026-10-09","and_hm":566,"and_paid_pct":26.1,"and_card_pct":42.0,"and_o3_pct":12.9,"ios_hm":432,"ios_paid_pct":21.8,"ios_card_pct":50.9,"ios_o3_pct":13.4},{"date":"2026-10-10","and_hm":533,"and_paid_pct":21.4,"and_card_pct":42.0,"and_o3_pct":15.2,"ios_hm":450,"ios_paid_pct":16.9,"ios_card_pct":52.9,"ios_o3_pct":16.9},{"date":"2026-10-11","and_hm":457,"and_paid_pct":19.5,"and_card_pct":42.0,"and_o3_pct":16.8,"ios_hm":388,"ios_paid_pct":22.2,"ios_card_pct":60.3,"ios_o3_pct":18.0},{"date":"2026-10-12","and_hm":530,"and_paid_pct":29.1,"and_card_pct":44.7,"and_o3_pct":11.5,"ios_hm":444,"ios_paid_pct":24.8,"ios_card_pct":59.7,"ios_o3_pct":14.9},{"date":"2026-10-13","and_hm":545,"and_paid_pct":27.9,"and_card_pct":43.7,"and_o3_pct":12.1,"ios_hm":506,"ios_paid_pct":27.1,"ios_card_pct":55.7,"ios_o3_pct":17.6},{"date":"2026-10-14","and_hm":488,"and_paid_pct":27.7,"and_card_pct":45.5,"and_o3_pct":14.8,"ios_hm":445,"ios_paid_pct":21.3,"ios_card_pct":56.9,"ios_o3_pct":18.2},{"date":"2026-10-15","and_hm":463,"and_paid_pct":27.0,"and_card_pct":43.8,"and_o3_pct":14.0,"ios_hm":414,"ios_paid_pct":29.5,"ios_card_pct":59.2,"ios_o3_pct":17.9},{"date":"2026-10-16","and_hm":509,"and_paid_pct":34.6,"and_card_pct":47.9,"and_o3_pct":18.7,"ios_hm":493,"ios_paid_pct":27.2,"ios_card_pct":55.2,"ios_o3_pct":16.4},{"date":"2026-10-17","and_hm":362,"and_paid_pct":23.2,"and_card_pct":43.9,"and_o3_pct":19.3,"ios_hm":350,"ios_paid_pct":20.0,"ios_card_pct":56.9,"ios_o3_pct":22.0},{"date":"2026-10-18","and_hm":367,"and_paid_pct":30.0,"and_card_pct":50.4,"and_o3_pct":15.8,"ios_hm":309,"ios_paid_pct":22.0,"ios_card_pct":58.9,"ios_o3_pct":25.6},{"date":"2026-10-19","and_hm":377,"and_paid_pct":27.1,"and_card_pct":52.5,"and_o3_pct":17.5,"ios_hm":349,"ios_paid_pct":30.9,"ios_card_pct":64.8,"ios_o3_pct":24.9},{"date":"2026-10-20","and_hm":431,"and_paid_pct":30.2,"and_card_pct":52.7,"and_o3_pct":13.9,"ios_hm":397,"ios_paid_pct":30.2,"ios_card_pct":59.7,"ios_o3_pct":20.2},{"date":"2026-10-21","and_hm":644,"and_paid_pct":31.4,"and_card_pct":54.2,"and_o3_pct":13.0,"ios_hm":612,"ios_paid_pct":25.0,"ios_card_pct":58.0,"ios_o3_pct":15.0},{"date":"2026-10-22","and_hm":553,"and_paid_pct":25.5,"and_card_pct":44.5,"and_o3_pct":11.2,"ios_hm":495,"ios_paid_pct":26.7,"ios_card_pct":58.0,"ios_o3_pct":17.4},{"date":"2026-10-23","and_hm":474,"and_paid_pct":33.5,"and_card_pct":48.7,"and_o3_pct":11.8,"ios_hm":436,"ios_paid_pct":26.6,"ios_card_pct":59.4,"ios_o3_pct":19.0},{"date":"2026-10-24","and_hm":466,"and_paid_pct":28.1,"and_card_pct":46.6,"and_o3_pct":18.7,"ios_hm":378,"ios_paid_pct":23.8,"ios_card_pct":58.7,"ios_o3_pct":22.2},{"date":"2026-10-25","and_hm":407,"and_paid_pct":28.7,"and_card_pct":51.4,"and_o3_pct":23.8,"ios_hm":350,"ios_paid_pct":23.1,"ios_card_pct":59.7,"ios_o3_pct":28.6},{"date":"2026-10-26","and_hm":473,"and_paid_pct":30.4,"and_card_pct":42.1,"and_o3_pct":23.9,"ios_hm":435,"ios_paid_pct":28.0,"ios_card_pct":51.7,"ios_o3_pct":26.4},{"date":"2026-10-27","and_hm":555,"and_paid_pct":38.0,"and_card_pct":45.2,"and_o3_pct":16.4,"ios_hm":526,"ios_paid_pct":29.3,"ios_card_pct":55.9,"ios_o3_pct":24.0},{"date":"2026-10-28","and_hm":415,"and_paid_pct":28.0,"and_card_pct":49.2,"and_o3_pct":16.6,"ios_hm":393,"ios_paid_pct":22.9,"ios_card_pct":56.2,"ios_o3_pct":22.4},{"date":"2026-10-29","and_hm":367,"and_paid_pct":33.2,"and_card_pct":44.4,"and_o3_pct":14.4,"ios_hm":328,"ios_paid_pct":25.6,"ios_card_pct":55.5,"ios_o3_pct":23.2},{"date":"2026-10-30","and_hm":407,"and_paid_pct":24.1,"and_card_pct":47.4,"and_o3_pct":24.6,"ios_hm":365,"ios_paid_pct":22.7,"ios_card_pct":55.3,"ios_o3_pct":27.7},{"date":"2026-10-31","and_hm":362,"and_paid_pct":28.2,"and_card_pct":43.6,"and_o3_pct":22.4,"ios_hm":315,"ios_paid_pct":23.5,"ios_card_pct":53.7,"ios_o3_pct":27.3},{"date":"2026-11-01","and_hm":353,"and_paid_pct":32.9,"and_card_pct":49.0,"and_o3_pct":24.1,"ios_hm":301,"ios_paid_pct":21.3,"ios_card_pct":62.5,"ios_o3_pct":29.2},{"date":"2026-11-02","and_hm":394,"and_paid_pct":37.1,"and_card_pct":51.5,"and_o3_pct":19.3,"ios_hm":346,"ios_paid_pct":26.9,"ios_card_pct":59.5,"ios_o3_pct":22.5},{"date":"2026-11-03","and_hm":387,"and_paid_pct":32.6,"and_card_pct":47.8,"and_o3_pct":12.7,"ios_hm":321,"ios_paid_pct":29.6,"ios_card_pct":60.7,"ios_o3_pct":21.8},{"date":"2026-11-04","and_hm":368,"and_paid_pct":42.1,"and_card_pct":52.4,"and_o3_pct":16.3,"ios_hm":336,"ios_paid_pct":33.9,"ios_card_pct":57.1,"ios_o3_pct":22.3},{"date":"2026-11-05","and_hm":382,"and_paid_pct":38.0,"and_card_pct":53.4,"and_o3_pct":17.5,"ios_hm":335,"ios_paid_pct":32.5,"ios_card_pct":60.6,"ios_o3_pct":24.2},{"date":"2026-11-06","and_hm":421,"and_paid_pct":30.2,"and_card_pct":47.3,"and_o3_pct":14.7,"ios_hm":435,"ios_paid_pct":28.7,"ios_card_pct":57.0,"ios_o3_pct":20.9},{"date":"2026-11-07","and_hm":370,"and_paid_pct":29.5,"and_card_pct":46.8,"and_o3_pct":17.3,"ios_hm":321,"ios_paid_pct":18.4,"ios_card_pct":53.3,"ios_o3_pct":21.2},{"date":"2026-11-08","and_hm":330,"and_paid_pct":26.4,"and_card_pct":45.8,"and_o3_pct":17.3,"ios_hm":215,"ios_paid_pct":19.5,"ios_card_pct":55.8,"ios_o3_pct":21.4},{"date":"2026-11-09","and_hm":452,"and_paid_pct":25.2,"and_card_pct":44.9,"and_o3_pct":15.9,"ios_hm":320,"ios_paid_pct":22.5,"ios_card_pct":53.1,"ios_o3_pct":23.8},{"date":"2026-11-10","and_hm":445,"and_paid_pct":30.3,"and_card_pct":48.3,"and_o3_pct":18.7,"ios_hm":402,"ios_paid_pct":29.6,"ios_card_pct":60.7,"ios_o3_pct":24.9},{"date":"2026-11-11","and_hm":551,"and_paid_pct":27.2,"and_card_pct":46.8,"and_o3_pct":16.7,"ios_hm":500,"ios_paid_pct":23.0,"ios_card_pct":60.4,"ios_o3_pct":25.4},{"date":"2026-11-12","and_hm":548,"and_paid_pct":30.7,"and_card_pct":47.8,"and_o3_pct":15.9,"ios_hm":540,"ios_paid_pct":27.4,"ios_card_pct":60.7,"ios_o3_pct":19.8},{"date":"2026-11-13","and_hm":658,"and_paid_pct":32.5,"and_card_pct":47.4,"and_o3_pct":14.3,"ios_hm":549,"ios_paid_pct":27.5,"ios_card_pct":60.5,"ios_o3_pct":18.6},{"date":"2026-11-14","and_hm":522,"and_paid_pct":29.5,"and_card_pct":43.3,"and_o3_pct":15.5,"ios_hm":473,"ios_paid_pct":23.3,"ios_card_pct":58.4,"ios_o3_pct":23.3},{"date":"2026-11-15","and_hm":494,"and_paid_pct":29.8,"and_card_pct":44.9,"and_o3_pct":15.8,"ios_hm":401,"ios_paid_pct":25.2,"ios_card_pct":65.3,"ios_o3_pct":22.4},{"date":"2026-11-16","and_hm":535,"and_paid_pct":32.1,"and_card_pct":51.0,"and_o3_pct":18.3,"ios_hm":479,"ios_paid_pct":28.6,"ios_card_pct":62.2,"ios_o3_pct":25.3},{"date":"2026-11-17","and_hm":592,"and_paid_pct":30.4,"and_card_pct":48.5,"and_o3_pct":15.4,"ios_hm":473,"ios_paid_pct":22.8,"ios_card_pct":55.8,"ios_o3_pct":23.7},{"date":"2026-11-18","and_hm":586,"and_paid_pct":27.8,"and_card_pct":46.1,"and_o3_pct":15.5,"ios_hm":461,"ios_paid_pct":28.6,"ios_card_pct":62.7,"ios_o3_pct":21.0},{"date":"2026-11-19","and_hm":534,"and_paid_pct":26.6,"and_card_pct":44.0,"and_o3_pct":22.7,"ios_hm":462,"ios_paid_pct":28.8,"ios_card_pct":60.8,"ios_o3_pct":27.9},{"date":"2026-11-20","and_hm":529,"and_paid_pct":29.9,"and_card_pct":47.1,"and_o3_pct":18.0,"ios_hm":485,"ios_paid_pct":26.6,"ios_card_pct":55.1,"ios_o3_pct":23.5},{"date":"2026-11-21","and_hm":454,"and_paid_pct":38.1,"and_card_pct":44.3,"and_o3_pct":13.7,"ios_hm":444,"ios_paid_pct":30.0,"ios_card_pct":56.8,"ios_o3_pct":21.4},{"date":"2026-11-22","and_hm":502,"and_paid_pct":37.6,"and_card_pct":45.4,"and_o3_pct":14.5,"ios_hm":539,"ios_paid_pct":34.5,"ios_card_pct":57.7,"ios_o3_pct":20.6},{"date":"2026-11-23","and_hm":841,"and_paid_pct":35.3,"and_card_pct":49.9,"and_o3_pct":16.3,"ios_hm":817,"ios_paid_pct":29.7,"ios_card_pct":60.6,"ios_o3_pct":16.6},{"date":"2026-11-24","and_hm":740,"and_paid_pct":27.3,"and_card_pct":48.5,"and_o3_pct":20.0,"ios_hm":718,"ios_paid_pct":25.8,"ios_card_pct":54.7,"ios_o3_pct":21.0},{"date":"2026-11-25","and_hm":578,"and_paid_pct":27.2,"and_card_pct":46.7,"and_o3_pct":21.5,"ios_hm":543,"ios_paid_pct":26.3,"ios_card_pct":53.6,"ios_o3_pct":26.7},{"date":"2026-11-26","and_hm":497,"and_paid_pct":32.8,"and_card_pct":43.3,"and_o3_pct":18.5,"ios_hm":511,"ios_paid_pct":29.7,"ios_card_pct":58.7,"ios_o3_pct":25.2},{"date":"2026-11-27","and_hm":546,"and_paid_pct":34.8,"and_card_pct":46.3,"and_o3_pct":15.4,"ios_hm":437,"ios_paid_pct":29.1,"ios_card_pct":57.2,"ios_o3_pct":20.1},{"date":"2026-11-28","and_hm":506,"and_paid_pct":23.9,"and_card_pct":46.6,"and_o3_pct":17.4,"ios_hm":431,"ios_paid_pct":23.0,"ios_card_pct":54.5,"ios_o3_pct":21.8},{"date":"2026-11-29","and_hm":449,"and_paid_pct":31.6,"and_card_pct":51.0,"and_o3_pct":16.7,"ios_hm":371,"ios_paid_pct":30.7,"ios_card_pct":61.7,"ios_o3_pct":26.4},{"date":"2026-11-30","and_hm":495,"and_paid_pct":32.5,"and_card_pct":50.7,"and_o3_pct":18.6,"ios_hm":407,"ios_paid_pct":31.7,"ios_card_pct":58.2,"ios_o3_pct":28.5}],"mp_monthly":{"android":{"2026-06":{"pv":5968,"home":5727,"pdp_paid":2852,"pdp_paid50":2704,"any_rc":865,"any_pc":296,"any_rs4":244,"any_rs2":273,"fa_pv":0,"fa_app_rs":0,"fa_grp_rs":0,"fa_o3_rs":0,"fa_hm":0,"fa_hm_card":0,"fa_hm_grp":0,"fa_hm_paid50":0,"fa_hm_o3":0,"fa_pdp":0,"fa_rc":0,"fa_pc":0,"fa_rs4":0,"fa_rs2":0,"via_browse":0,"direct_le10s":0,"noclick_gt10s":0,"no_home_pdp":0,"li_pv":0,"li_pdp":0,"li_rs":0,"lo_pv":0,"lo_pdp":0,"lo_rs":0,"in_pv":0,"in_pdp":0,"in_rs":0,"intl_pv":0,"intl_pdp":0,"intl_rs":0,"push_click":0,"push_paid":0,"push_rs":0},"2026-07":{"pv":7467,"home":7442,"pdp_paid":4079,"pdp_paid50":3941,"any_rc":1099,"any_pc":476,"any_rs4":398,"any_rs2":425,"fa_pv":0,"fa_app_rs":0,"fa_grp_rs":0,"fa_o3_rs":0,"fa_hm":0,"fa_hm_card":0,"fa_hm_grp":0,"fa_hm_paid50":0,"fa_hm_o3":0,"fa_pdp":0,"fa_rc":0,"fa_pc":0,"fa_rs4":0,"fa_rs2":0,"via_browse":0,"direct_le10s":0,"noclick_gt10s":0,"no_home_pdp":0,"li_pv":0,"li_pdp":0,"li_rs":0,"lo_pv":0,"lo_pdp":0,"lo_rs":0,"in_pv":0,"in_pdp":0,"in_rs":0,"intl_pv":0,"intl_pdp":0,"intl_rs":0,"push_click":0,"push_paid":0,"push_rs":0},"2026-08":{"pv":7069,"home":7059,"pdp_paid":3907,"pdp_paid50":3846,"any_rc":943,"any_pc":399,"any_rs4":342,"any_rs2":367,"fa_pv":7028,"fa_app_rs":148,"fa_grp_rs":117,"fa_o3_rs":30,"fa_hm":7020,"fa_hm_card":2893,"fa_hm_grp":3119,"fa_hm_paid50":2786,"fa_hm_o3":748,"fa_pdp":3827,"fa_rc":640,"fa_pc":198,"fa_rs4":155,"fa_rs2":164,"via_browse":2095,"direct_le10s":2246,"noclick_gt10s":395,"no_home_pdp":163,"li_pv":3851,"li_pdp":2270,"li_rs":303,"lo_pv":4616,"lo_pdp":1869,"lo_rs":78,"in_pv":6749,"in_pdp":3657,"in_rs":346,"intl_pv":309,"intl_pdp":181,"intl_rs":22,"push_click":1626,"push_paid":476,"push_rs":35},"2026-09":{"pv":6452,"home":6441,"pdp_paid":2930,"pdp_paid50":2909,"any_rc":705,"any_pc":334,"any_rs4":292,"any_rs2":319,"fa_pv":6452,"fa_app_rs":134,"fa_grp_rs":99,"fa_o3_rs":37,"fa_hm":6441,"fa_hm_card":2728,"fa_hm_grp":2241,"fa_hm_paid50":1911,"fa_hm_o3":866,"fa_pdp":2909,"fa_rc":469,"fa_pc":165,"fa_rs4":139,"fa_rs2":154,"via_browse":1725,"direct_le10s":1528,"noclick_gt10s":285,"no_home_pdp":152,"li_pv":3706,"li_pdp":1998,"li_rs":274,"lo_pv":4112,"lo_pdp":1035,"lo_rs":47,"in_pv":6147,"in_pdp":2737,"in_rs":293,"intl_pv":322,"intl_pdp":177,"intl_rs":26,"push_click":1721,"push_paid":667,"push_rs":46},"2026-10":{"pv":6561,"home":6551,"pdp_paid":2561,"pdp_paid50":2521,"any_rc":672,"any_pc":305,"any_rs4":264,"any_rs2":286,"fa_pv":6561,"fa_app_rs":119,"fa_grp_rs":91,"fa_o3_rs":21,"fa_hm":6551,"fa_hm_card":2604,"fa_hm_grp":1852,"fa_hm_paid50":1498,"fa_hm_o3":792,"fa_pdp":2521,"fa_rc":417,"fa_pc":155,"fa_rs4":128,"fa_rs2":135,"via_browse":1568,"direct_le10s":1210,"noclick_gt10s":255,"no_home_pdp":99,"li_pv":3981,"li_pdp":2011,"li_rs":248,"lo_pv":3941,"lo_pdp":617,"lo_rs":39,"in_pv":6287,"in_pdp":2388,"in_rs":273,"intl_pv":298,"intl_pdp":137,"intl_rs":13,"push_click":1271,"push_paid":580,"push_rs":21},"2026-11":{"pv":6481,"home":6480,"pdp_paid":2816,"pdp_paid50":2750,"any_rc":666,"any_pc":268,"any_rs4":224,"any_rs2":243,"fa_pv":6481,"fa_app_rs":128,"fa_grp_rs":84,"fa_o3_rs":40,"fa_hm":6480,"fa_hm_card":2634,"fa_hm_grp":2047,"fa_hm_paid50":1764,"fa_hm_o3":911,"fa_pdp":2750,"fa_rc":408,"fa_pc":134,"fa_rs4":104,"fa_rs2":115,"via_browse":1700,"direct_le10s":1321,"noclick_gt10s":327,"no_home_pdp":119,"li_pv":3930,"li_pdp":2113,"li_rs":221,"lo_pv":4116,"lo_pdp":779,"lo_rs":24,"in_pv":6260,"in_pdp":2637,"in_rs":228,"intl_pv":244,"intl_pdp":116,"intl_rs":10,"push_click":1328,"push_paid":570,"push_rs":23}},"swift":{"2026-06":{"pv":6323,"home":5988,"pdp_paid":2647,"pdp_paid50":2318,"any_rc":842,"any_pc":284,"any_rs4":239,"any_rs2":270,"fa_pv":0,"fa_app_rs":0,"fa_grp_rs":0,"fa_o3_rs":0,"fa_hm":0,"fa_hm_card":0,"fa_hm_grp":0,"fa_hm_paid50":0,"fa_hm_o3":0,"fa_pdp":0,"fa_rc":0,"fa_pc":0,"fa_rs4":0,"fa_rs2":0,"via_browse":0,"direct_le10s":0,"noclick_gt10s":0,"no_home_pdp":0,"li_pv":0,"li_pdp":0,"li_rs":0,"lo_pv":0,"lo_pdp":0,"lo_rs":0,"in_pv":0,"in_pdp":0,"in_rs":0,"intl_pv":0,"intl_pdp":0,"intl_rs":0,"push_click":0,"push_paid":0,"push_rs":0},"2026-07":{"pv":6722,"home":6166,"pdp_paid":3375,"pdp_paid50":3162,"any_rc":858,"any_pc":355,"any_rs4":313,"any_rs2":338,"fa_pv":0,"fa_app_rs":0,"fa_grp_rs":0,"fa_o3_rs":0,"fa_hm":0,"fa_hm_card":0,"fa_hm_grp":0,"fa_hm_paid50":0,"fa_hm_o3":0,"fa_pdp":0,"fa_rc":0,"fa_pc":0,"fa_rs4":0,"fa_rs2":0,"via_browse":0,"direct_le10s":0,"noclick_gt10s":0,"no_home_pdp":0,"li_pv":0,"li_pdp":0,"li_rs":0,"lo_pv":0,"lo_pdp":0,"lo_rs":0,"in_pv":0,"in_pdp":0,"in_rs":0,"intl_pv":0,"intl_pdp":0,"intl_rs":0,"push_click":0,"push_paid":0,"push_rs":0},"2026-08":{"pv":5929,"home":5654,"pdp_paid":2474,"pdp_paid50":2421,"any_rc":692,"any_pc":338,"any_rs4":296,"any_rs2":315,"fa_pv":5857,"fa_app_rs":138,"fa_grp_rs":101,"fa_o3_rs":32,"fa_hm":5603,"fa_hm_card":2605,"fa_hm_grp":1414,"fa_hm_paid50":1199,"fa_hm_o3":651,"fa_pdp":2404,"fa_rc":466,"fa_pc":197,"fa_rs4":167,"fa_rs2":177,"via_browse":1798,"direct_le10s":308,"noclick_gt10s":310,"no_home_pdp":506,"li_pv":4289,"li_pdp":1959,"li_rs":275,"lo_pv":2743,"lo_pdp":597,"lo_rs":47,"in_pv":5363,"in_pdp":2122,"in_rs":249,"intl_pv":587,"intl_pdp":286,"intl_rs":66,"push_click":1721,"push_paid":327,"push_rs":19},"2026-09":{"pv":5828,"home":5587,"pdp_paid":2187,"pdp_paid50":2164,"any_rc":607,"any_pc":310,"any_rs4":267,"any_rs2":294,"fa_pv":5828,"fa_app_rs":165,"fa_grp_rs":105,"fa_o3_rs":58,"fa_hm":5587,"fa_hm_card":2548,"fa_hm_grp":1309,"fa_hm_paid50":993,"fa_hm_o3":686,"fa_pdp":2164,"fa_rc":407,"fa_pc":186,"fa_rs4":156,"fa_rs2":173,"via_browse":1572,"direct_le10s":168,"noclick_gt10s":172,"no_home_pdp":539,"li_pv":4205,"li_pdp":1794,"li_rs":260,"lo_pv":2761,"lo_pdp":464,"lo_rs":36,"in_pv":5313,"in_pdp":1912,"in_rs":235,"intl_pv":580,"intl_pdp":267,"intl_rs":60,"push_click":1270,"push_paid":458,"push_rs":16},"2026-10":{"pv":5495,"home":5268,"pdp_paid":2160,"pdp_paid50":2133,"any_rc":578,"any_pc":276,"any_rs4":242,"any_rs2":259,"fa_pv":5495,"fa_app_rs":165,"fa_grp_rs":95,"fa_o3_rs":63,"fa_hm":5268,"fa_hm_card":2730,"fa_hm_grp":1456,"fa_hm_paid50":1080,"fa_hm_o3":841,"fa_pdp":2133,"fa_rc":392,"fa_pc":163,"fa_rs4":129,"fa_rs2":145,"via_browse":1546,"direct_le10s":486,"noclick_gt10s":165,"no_home_pdp":333,"li_pv":3974,"li_pdp":1808,"li_rs":233,"lo_pv":2810,"lo_pdp":404,"lo_rs":26,"in_pv":5018,"in_pdp":1877,"in_rs":213,"intl_pv":513,"intl_pdp":265,"intl_rs":46,"push_click":1276,"push_paid":468,"push_rs":20},"2026-11":{"pv":5445,"home":5401,"pdp_paid":2259,"pdp_paid50":2220,"any_rc":552,"any_pc":276,"any_rs4":227,"any_rs2":267,"fa_pv":5445,"fa_app_rs":178,"fa_grp_rs":101,"fa_o3_rs":72,"fa_hm":5401,"fa_hm_card":2752,"fa_hm_grp":1578,"fa_hm_paid50":1355,"fa_hm_o3":1028,"fa_pdp":2220,"fa_rc":349,"fa_pc":166,"fa_rs4":133,"fa_rs2":155,"via_browse":1711,"direct_le10s":677,"noclick_gt10s":200,"no_home_pdp":109,"li_pv":4074,"li_pdp":1898,"li_rs":239,"lo_pv":2908,"lo_pdp":427,"lo_rs":32,"in_pv":5005,"in_pdp":1976,"in_rs":223,"intl_pv":483,"intl_pdp":251,"intl_rs":40,"push_click":930,"push_paid":373,"push_rs":15}}},"periods":{"android":{"P1_Oct1-25":{"fa":{"pdp":2180,"rc":369,"pc":133,"rs4":115,"rs2":122},"any":{"pdp":2588,"rc":628,"pc":285,"rs4":248,"rs2":272}},"P2_Oct26-Nov3":{"fa":{"pdp":907,"rc":135,"pc":58,"rs4":44,"rs2":45},"any":{"pdp":907,"rc":185,"pc":89,"rs4":71,"rs2":75}},"P3_Nov4-30":{"fa":{"pdp":2581,"rc":390,"pc":129,"rs4":103,"rs2":112},"any":{"pdp":2581,"rc":566,"pc":243,"rs4":205,"rs2":221}}},"swift":{"P1_Oct1-25":{"fa":{"pdp":1830,"rc":350,"pc":145,"rs4":115,"rs2":130},"any":{"pdp":2142,"rc":546,"pc":267,"rs4":234,"rs2":250}},"P2_Oct26-Nov3":{"fa":{"pdp":699,"rc":104,"pc":47,"rs4":39,"rs2":44},"any":{"pdp":699,"rc":137,"pc":65,"rs4":56,"rs2":67}},"P3_Nov4-30":{"fa":{"pdp":2104,"rc":332,"pc":158,"rs4":128,"rs2":148},"any":{"pdp":2104,"rc":492,"pc":254,"rs4":210,"rs2":245}}}},"rails_to_pdp":{"android":[{"rail":"(no_card_click)","aug":2433,"sep":1702,"oct":1348,"nov":1499,"delta":-934},{"rail":"Group 1A","aug":1039,"sep":830,"oct":617,"nov":698,"delta":-341},{"rail":"course_listing_page","aug":508,"sep":408,"oct":434,"nov":395,"delta":-113},{"rail":"Handpicked Guides Trusted by 1,00,000+ Seekers","aug":252,"sep":248,"oct":195,"nov":210,"delta":-42},{"rail":"LIVE Soon - Save Your Spot","aug":244,"sep":215,"oct":236,"nov":226,"delta":-18},{"rail":"Seek Blessings From Your Deity","aug":0,"sep":0,"oct":0,"nov":233,"delta":233},{"rail":"hybrid_listing_page","aug":182,"sep":105,"oct":89,"nov":67,"delta":-115},{"rail":"Past Sessions","aug":65,"sep":84,"oct":70,"nov":56,"delta":-9},{"rail":"Upcoming Sessions","aug":56,"sep":56,"oct":53,"nov":49,"delta":-7},{"rail":"Group Workshops Designed For Your Healing Journey","aug":32,"sep":42,"oct":34,"nov":4,"delta":-28}],"swift":[{"rail":"(no_card_click)","aug":582,"sep":325,"oct":639,"nov":831,"delta":249},{"rail":"Group 1A","aug":801,"sep":677,"oct":621,"nov":641,"delta":-160},{"rail":"course_listing_page","aug":413,"sep":432,"oct":394,"nov":442,"delta":29},{"rail":"Seek Blessings From Your Deity","aug":0,"sep":0,"oct":0,"nov":239,"delta":239},{"rail":"Handpicked Guides Trusted by 1,00,000+ Seekers","aug":230,"sep":207,"oct":183,"nov":151,"delta":-79},{"rail":"LIVE Soon - Save Your Spot","aug":178,"sep":177,"oct":204,"nov":202,"delta":24},{"rail":"hybrid_listing_page","aug":188,"sep":95,"oct":95,"nov":102,"delta":-86},{"rail":"Explore More Sessions","aug":39,"sep":79,"oct":81,"nov":88,"delta":49},{"rail":"Join Us For A Session Again","aug":84,"sep":61,"oct":72,"nov":48,"delta":-36},{"rail":"Your Path Forward","aug":45,"sep":49,"oct":50,"nov":50,"delta":5},{"rail":"Past Sessions","aug":50,"sep":19,"oct":27,"nov":17,"delta":-33},{"rail":"one_on_one_listing_page","aug":42,"sep":20,"oct":27,"nov":34,"delta":-8}]},"direct_utm":{"android":[{"utm":"Google Ads (google)","aug":495,"sep":2,"oct":0,"nov":4},{"utm":"Meta Ads (meta)","aug":1222,"sep":804,"oct":568,"nov":798},{"utm":"WhatsApp notif (wa_notif)","aug":456,"sep":329,"oct":228,"nov":239},{"utm":"Other UTMs","aug":336,"sep":250,"oct":205,"nov":192},{"utm":"Play Store (google-play)","aug":48,"sep":27,"oct":17,"nov":28},{"utm":"Push notifications","aug":207,"sep":519,"oct":511,"nov":459}],"swift":[{"utm":"Meta Ads (meta)","aug":149,"sep":98,"oct":174,"nov":201},{"utm":"WhatsApp notif (wa_notif)","aug":160,"sep":135,"oct":122,"nov":131},{"utm":"Other UTMs","aug":307,"sep":178,"oct":140,"nov":146},{"utm":"Push notifications","aug":92,"sep":220,"oct":314,"nov":307}]},"versions":{"android":[{"mo":"2026-08","ver":"0.10.7","hm":2657,"hm_paid_pct":50.1,"pdp":1348,"rc_pct":20.8,"pc_pct":37.7,"rs2":90,"cr_pct":6.68},{"mo":"2026-08","ver":"0.10.1","hm":1974,"hm_paid_pct":49.2,"pdp":997,"rc_pct":23.1,"pc_pct":41.7,"rs2":89,"cr_pct":8.93},{"mo":"2026-08","ver":"0.10.3","hm":1250,"hm_paid_pct":49.2,"pdp":628,"rc_pct":25.8,"pc_pct":32.7,"rs2":53,"cr_pct":8.44},{"mo":"2026-08","ver":"0.10.5","hm":990,"hm_paid_pct":46.7,"pdp":473,"rc_pct":17.8,"pc_pct":36.9,"rs2":33,"cr_pct":6.98},{"mo":"2026-08","ver":"0.10.2","hm":947,"hm_paid_pct":50.8,"pdp":490,"rc_pct":21.6,"pc_pct":54.7,"rs2":53,"cr_pct":10.82},{"mo":"2026-08","ver":"0.10.4","hm":870,"hm_paid_pct":49.2,"pdp":434,"rc_pct":24.7,"pc_pct":47.7,"rs2":44,"cr_pct":10.14},{"mo":"2026-09","ver":"0.11.1","hm":2787,"hm_paid_pct":43.3,"pdp":1231,"rc_pct":20.6,"pc_pct":40.2,"rs2":98,"cr_pct":7.96},{"mo":"2026-09","ver":"0.10.7","hm":2033,"hm_paid_pct":43.0,"pdp":892,"rc_pct":24.1,"pc_pct":51.6,"rs2":104,"cr_pct":11.66},{"mo":"2026-09","ver":"0.11.2","hm":2003,"hm_paid_pct":37.3,"pdp":765,"rc_pct":21.7,"pc_pct":36.7,"rs2":52,"cr_pct":6.8},{"mo":"2026-09","ver":"0.10.8","hm":1280,"hm_paid_pct":43.1,"pdp":563,"rc_pct":22.6,"pc_pct":48.8,"rs2":63,"cr_pct":11.19},{"mo":"2026-09","ver":"0.10.9","hm":609,"hm_paid_pct":41.1,"pdp":254,"rc_pct":20.1,"pc_pct":41.2,"rs2":20,"cr_pct":7.87},{"mo":"2026-10","ver":"0.11.3","hm":2958,"hm_paid_pct":33.6,"pdp":1039,"rc_pct":23.3,"pc_pct":44.2,"rs2":103,"cr_pct":9.91},{"mo":"2026-10","ver":"0.11.4","hm":1526,"hm_paid_pct":37.0,"pdp":575,"rc_pct":26.1,"pc_pct":47.3,"rs2":62,"cr_pct":10.78},{"mo":"2026-10","ver":"0.11.5","hm":1489,"hm_paid_pct":38.3,"pdp":587,"rc_pct":25.7,"pc_pct":40.4,"rs2":55,"cr_pct":9.37},{"mo":"2026-10","ver":"0.11.2","hm":1145,"hm_paid_pct":37.0,"pdp":441,"rc_pct":19.7,"pc_pct":41.4,"rs2":33,"cr_pct":7.48},{"mo":"2026-10","ver":"0.11.8","hm":768,"hm_paid_pct":31.2,"pdp":250,"rc_pct":19.6,"pc_pct":30.6,"rs2":13,"cr_pct":5.2},{"mo":"2026-10","ver":"0.11.6","hm":631,"hm_paid_pct":36.9,"pdp":241,"rc_pct":21.2,"pc_pct":47.1,"rs2":20,"cr_pct":8.3},{"mo":"2026-11","ver":"0.11.9","hm":3356,"hm_paid_pct":41.0,"pdp":1403,"rc_pct":22.0,"pc_pct":37.3,"rs2":102,"cr_pct":7.27},{"mo":"2026-11","ver":"0.12.0","hm":2253,"hm_paid_pct":40.4,"pdp":939,"rc_pct":20.0,"pc_pct":39.4,"rs2":69,"cr_pct":7.35},{"mo":"2026-11","ver":"0.11.8","hm":1597,"hm_paid_pct":42.1,"pdp":682,"rc_pct":24.2,"pc_pct":36.4,"rs2":54,"cr_pct":7.92},{"mo":"2026-11","ver":"0.12.1","hm":487,"hm_paid_pct":38.2,"pdp":188,"rc_pct":22.3,"pc_pct":35.7,"rs2":14,"cr_pct":7.45}],"swift":[{"mo":"2026-10","ver":"13.4","hm":2550,"hm_paid_pct":33.1,"pdp":1096,"rc_pct":26.7,"pc_pct":47.8,"rs2":136,"cr_pct":12.41},{"mo":"2026-10","ver":"13.6","hm":1273,"hm_paid_pct":36.4,"pdp":478,"rc_pct":26.4,"pc_pct":52.4,"rs2":63,"cr_pct":13.18},{"mo":"2026-10","ver":"13.9","hm":727,"hm_paid_pct":34.0,"pdp":260,"rc_pct":19.6,"pc_pct":31.4,"rs2":14,"cr_pct":5.38},{"mo":"2026-10","ver":"13.7","hm":507,"hm_paid_pct":36.1,"pdp":188,"rc_pct":28.2,"pc_pct":39.6,"rs2":17,"cr_pct":9.04},{"mo":"2026-10","ver":"13.8","hm":380,"hm_paid_pct":37.1,"pdp":144,"rc_pct":21.5,"pc_pct":41.9,"rs2":12,"cr_pct":8.33},{"mo":"2026-10","ver":"13.5","hm":354,"hm_paid_pct":31.1,"pdp":114,"rc_pct":29.8,"pc_pct":47.1,"rs2":13,"cr_pct":11.4},{"mo":"2026-11","ver":"14.0","hm":3747,"hm_paid_pct":40.8,"pdp":1559,"rc_pct":25.4,"pc_pct":50.0,"rs2":186,"cr_pct":11.93},{"mo":"2026-11","ver":"14.2","hm":811,"hm_paid_pct":38.1,"pdp":318,"rc_pct":21.7,"pc_pct":44.9,"rs2":32,"cr_pct":10.06},{"mo":"2026-11","ver":"14.3","hm":526,"hm_paid_pct":35.7,"pdp":194,"rc_pct":16.0,"pc_pct":45.2,"rs2":17,"cr_pct":8.76},{"mo":"2026-11","ver":"14.1","hm":338,"hm_paid_pct":39.1,"pdp":138,"rc_pct":26.1,"pc_pct":36.1,"rs2":13,"cr_pct":9.42},{"mo":"2026-11","ver":"13.9","hm":259,"hm_paid_pct":30.9,"pdp":84,"rc_pct":20.2,"pc_pct":41.2,"rs2":7,"cr_pct":8.33}]},"supply":[{"mo":"2026-06","inst":301,"courses":189,"leaders":133,"grp_push":0},{"mo":"2026-07","inst":207,"courses":148,"leaders":120,"grp_push":0},{"mo":"2026-08","inst":205,"courses":158,"leaders":132,"grp_push":0},{"mo":"2026-09","inst":238,"courses":161,"leaders":129,"grp_push":20},{"mo":"2026-10","inst":166,"courses":153,"leaders":120,"grp_push":31},{"mo":"2026-11","inst":185,"courses":165,"leaders":112,"grp_push":19}],"run_rates":[{"period":"Aug (31d)","and":15.26,"ios":12.71,"web":102.06},{"period":"Sep (30d)","and":12.9,"ios":11.67,"web":97.1},{"period":"Oct 1\u201325 (pre-8%)","and":11.4,"ios":11.2,"web":107.32},{"period":"Oct 26\u2013Nov 3 (8% fee)","and":8.78,"ios":7.33,"web":62.78},{"period":"Nov 4\u201330 (8% + \u20b9799)","and":9.48,"ios":10.07,"web":117.22}],"cohorts":[{"label":"Android May\u2013Jul \u2192 Aug\u2013Sep","n":784,"same_app_grp":152,"same_app_1on1":32,"web_grp":65},{"label":"Android Jul\u2013Sep \u2192 Oct\u2013Nov","n":965,"same_app_grp":140,"same_app_1on1":28,"web_grp":96},{"label":"iOS May\u2013Jul \u2192 Aug\u2013Sep","n":787,"same_app_grp":137,"same_app_1on1":34,"web_grp":86},{"label":"iOS Jul\u2013Sep \u2192 Oct\u2013Nov","n":860,"same_app_grp":110,"same_app_1on1":26,"web_grp":78}]};
+  const MONTHS = ['2026-06','2026-07','2026-08','2026-09','2026-10','2026-11'];
+  const MONTH_LABELS = {'2026-06':'Jun','2026-07':'Jul','2026-08':'Aug','2026-09':'Sep','2026-10':'Oct','2026-11':'Nov'};
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  const COLORS = {
+    android: '#10b981',
+    ios: '#f97316',
+    web: '#3b82f6',
+    purple: '#a78bfa',
+    amber: '#f59e0b',
+    sky: '#0ea5e9',
+    neg: '#f87171',
+    pos: '#34d399',
+    slate: '#71717a'
+  };
+
+  // Safe DOM helpers (zero innerHTML)
+  function el(tag, attrs, text) {
+    const node = document.createElement(tag);
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) {
+        if (k === 'class') node.className = v;
+        else if (k === 'style' && typeof v === 'object') Object.assign(node.style, v);
+        else node.setAttribute(k, String(v));
+      }
+    }
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function svgEl(tag, attrs, text) {
+    const node = document.createElementNS(SVG_NS, tag);
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+    }
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function fmtNum(n) { return Number(n || 0).toLocaleString('en-IN'); }
+  function fmtPct(n, d) { return Number(n || 0).toFixed(d === undefined ? 1 : d) + '%'; }
+  function fmtSigned(n) { return (n > 0 ? '+' : '') + fmtNum(n); }
+  function pct(a, b) { return b > 0 ? (100 * a / b) : 0; }
+  function zTest(x1, n1, x2, n2) {
+    if (!n1 || !n2) return 0;
+    const p1 = x1 / n1, p2 = x2 / n2, p = (x1 + x2) / (n1 + n2);
+    const se = Math.sqrt(p * (1 - p) * (1 / n1 + 1 / n2));
+    return se > 0 ? (p2 - p1) / se : 0;
+  }
+
+  // Tooltip manager
+  const tooltip = document.getElementById('tooltip');
+  function showTip(evt, title, rows, note) {
+    tooltip.replaceChildren();
+    tooltip.appendChild(el('div', {class: 'tt-title'}, title));
+    rows.forEach(r => {
+      const row = el('div', {class: 'tt-row'});
+      const k = el('span', {class: 'tt-key'});
+      if (r.color) k.appendChild(el('span', {class: 'leg-swatch', style: {background: r.color}}));
+      k.appendChild(document.createTextNode(r.label));
+      row.appendChild(k);
+      row.appendChild(el('span', {class: 'tt-val'}, r.value));
+      tooltip.appendChild(row);
+    });
+    if (note) tooltip.appendChild(el('div', {class: 'tt-note'}, note));
+    tooltip.classList.add('show');
+    moveTip(evt);
+  }
+  function moveTip(evt) {
+    const pad = 14;
+    const w = tooltip.offsetWidth || 220;
+    const h = tooltip.offsetHeight || 100;
+    let x = evt.clientX + pad;
+    let y = evt.clientY - 12;
+    if (x + w > window.innerWidth - 10) x = evt.clientX - w - pad;
+    if (y + h > window.innerHeight - 10) y = window.innerHeight - h - 10;
+    if (y < 8) y = 8;
+    tooltip.style.left = x + 'px';
+    tooltip.style.top = y + 'px';
+  }
+  function hideTip() { tooltip.classList.remove('show'); }
+
+  // Reusable interactive SVG Line Chart
+  function renderLineChart(container, opts) {
+    container.replaceChildren();
+    const W = opts.width || 1100;
+    const H = opts.height || 310;
+    const pad = {t: 26, r: 24, b: 42, l: 58};
+    const cw = W - pad.l - pad.r;
+    const ch = H - pad.t - pad.b;
+
+    const labels = opts.labels;
+    const activeSeries = opts.series.filter(s => !s.hidden);
+    let maxY = opts.maxY || 0;
+    let minY = opts.minY !== undefined ? opts.minY : 0;
+    activeSeries.forEach(s => s.values.forEach(v => { if (v !== null && v > maxY) maxY = v; }));
+    if (maxY <= minY) maxY = minY + 10;
+    // nice ceiling
+    const span = maxY - minY;
+    const mag = Math.pow(10, Math.floor(Math.log10(span || 1)));
+    const step = (span / mag <= 2 ? 0.5 : span / mag <= 5 ? 1 : 2) * mag;
+    maxY = Math.ceil(maxY / step) * step;
+
+    const xAt = i => pad.l + (labels.length <= 1 ? cw / 2 : (i / (labels.length - 1)) * cw);
+    const yAt = v => pad.t + ch - ((v - minY) / (maxY - minY)) * ch;
+
+    const svg = svgEl('svg', {viewBox: `0 0 ${W} ${H}`});
+
+    // Horizontal gridlines
+    const ticks = 5;
+    for (let t = 0; t <= ticks; t++) {
+      const val = minY + ((maxY - minY) * t) / ticks;
+      const y = yAt(val);
+      svg.appendChild(svgEl('line', {x1: pad.l, y1: y, x2: W - pad.r, y2: y, class: 'grid-line'}));
+      const lbl = opts.yFmt ? opts.yFmt(val) : fmtNum(Math.round(val));
+      svg.appendChild(svgEl('text', {x: pad.l - 10, y: y + 4, 'text-anchor': 'end', class: 'axis-text'}, lbl));
+    }
+
+    // Optional reference line (e.g. Index = 100)
+    if (opts.refLine !== undefined && opts.refLine >= minY && opts.refLine <= maxY) {
+      const ry = yAt(opts.refLine);
+      svg.appendChild(svgEl('line', {x1: pad.l, y1: ry, x2: W - pad.r, y2: ry, stroke: '#52525b', 'stroke-width': 1.2, 'stroke-dasharray': '5 4'}));
+    }
+
+    // Event annotations (vertical dashed lines)
+    if (opts.annotations) {
+      opts.annotations.forEach((a, idx) => {
+        if (a.index < 0 || a.index >= labels.length) return;
+        const ax = xAt(a.index);
+        svg.appendChild(svgEl('line', {x1: ax, y1: pad.t, x2: ax, y2: pad.t + ch, stroke: a.color || '#f59e0b', class: 'annot-line'}));
+        const yOff = pad.t + 11 + (idx % 3) * 13;
+        const nearRight = ax > pad.l + cw * 0.78;
+        svg.appendChild(svgEl('text', {
+          x: nearRight ? ax - 5 : ax + 4, y: yOff,
+          'text-anchor': nearRight ? 'end' : 'start',
+          fill: a.color || '#fcd34d', class: 'annot-lbl'
+        }, a.label));
+      });
+    }
+
+    // X-axis labels
+    const maxLabels = opts.maxXLabels || 14;
+    const xStep = Math.max(1, Math.ceil(labels.length / maxLabels));
+    labels.forEach((lab, i) => {
+      if (i % xStep === 0 || i === labels.length - 1) {
+        svg.appendChild(svgEl('text', {x: xAt(i), y: H - 14, 'text-anchor': 'middle', class: 'axis-text'}, lab));
+      }
+    });
+
+    // Series lines & dots
+    activeSeries.forEach(s => {
+      let d = '';
+      s.values.forEach((v, i) => {
+        if (v === null || v === undefined) return;
+        d += (d ? ' L ' : 'M ') + xAt(i).toFixed(1) + ' ' + yAt(v).toFixed(1);
+      });
+      if (d) {
+        svg.appendChild(svgEl('path', {
+          d, fill: 'none', stroke: s.color, 'stroke-width': s.width || 2.5,
+          'stroke-dasharray': s.dashed ? '6 4' : 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
+        }));
+      }
+      if (!opts.hideDots) {
+        s.values.forEach((v, i) => {
+          if (v === null || v === undefined) return;
+          svg.appendChild(svgEl('circle', {cx: xAt(i), cy: yAt(v), r: opts.dotR || 3.8, fill: s.color, stroke: '#09090b', 'stroke-width': 1.4}));
+        });
+      }
+    });
+
+    // Hover crosshair + invisible hit strips
+    const cross = svgEl('line', {x1: 0, y1: pad.t, x2: 0, y2: pad.t + ch, stroke: '#71717a', 'stroke-width': 1, 'stroke-dasharray': '3 3', opacity: 0});
+    svg.appendChild(cross);
+
+    const slotW = labels.length > 1 ? cw / (labels.length - 1) : cw;
+    labels.forEach((lab, i) => {
+      const cx = xAt(i);
+      const rx = Math.max(pad.l, cx - slotW / 2);
+      const rw = Math.min(W - pad.r, cx + slotW / 2) - rx;
+      const rect = svgEl('rect', {x: rx, y: pad.t, width: Math.max(4, rw), height: ch, fill: 'transparent', style: 'cursor:crosshair'});
+      rect.addEventListener('mouseenter', evt => {
+        cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.setAttribute('opacity', '0.85');
+        const rows = activeSeries.map(s => ({
+          label: s.name,
+          color: s.color,
+          value: s.values[i] === null || s.values[i] === undefined ? '—' : (opts.vFmt ? opts.vFmt(s.values[i], s, i) : fmtNum(s.values[i]))
+        }));
+        const note = opts.noteAt ? opts.noteAt(i) : null;
+        showTip(evt, opts.tipTitle ? opts.tipTitle(i) : lab, rows, note);
+      });
+      rect.addEventListener('mousemove', moveTip);
+      rect.addEventListener('mouseleave', () => { cross.setAttribute('opacity', '0'); hideTip(); });
+      svg.appendChild(rect);
+    });
+
+    container.appendChild(svg);
+  }
+
+  // Reusable Grouped or Stacked Bar Chart (SVG)
+  function renderBarChart(container, opts) {
+    container.replaceChildren();
+    const W = opts.width || 560;
+    const H = opts.height || 265;
+    const pad = {t: 22, r: 18, b: 36, l: 50};
+    const cw = W - pad.l - pad.r;
+    const ch = H - pad.t - pad.b;
+    const labels = opts.labels;
+    const series = opts.series.filter(s => !s.hidden);
+    const stacked = !!opts.stacked;
+
+    let maxY = 0;
+    labels.forEach((_, i) => {
+      if (stacked) {
+        const sum = series.reduce((acc, s) => acc + (s.values[i] || 0), 0);
+        if (sum > maxY) maxY = sum;
+      } else {
+        series.forEach(s => { if ((s.values[i] || 0) > maxY) maxY = s.values[i]; });
+      }
+    });
+    maxY = maxY <= 0 ? 10 : Math.ceil(maxY * 1.12);
+    const yAt = v => pad.t + ch - (v / maxY) * ch;
+
+    const svg = svgEl('svg', {viewBox: `0 0 ${W} ${H}`});
+    for (let t = 0; t <= 4; t++) {
+      const val = (maxY * t) / 4;
+      const y = yAt(val);
+      svg.appendChild(svgEl('line', {x1: pad.l, y1: y, x2: W - pad.r, y2: y, class: 'grid-line'}));
+      svg.appendChild(svgEl('text', {x: pad.l - 8, y: y + 4, 'text-anchor': 'end', class: 'axis-text'}, opts.yFmt ? opts.yFmt(val) : fmtNum(Math.round(val))));
+    }
+
+    const groupW = cw / labels.length;
+    labels.forEach((lab, i) => {
+      const gx = pad.l + i * groupW;
+      svg.appendChild(svgEl('text', {x: gx + groupW / 2, y: H - 12, 'text-anchor': 'middle', class: 'axis-text'}, lab));
+      if (stacked) {
+        const bw = Math.min(54, groupW * 0.56);
+        const bx = gx + (groupW - bw) / 2;
+        let cum = 0;
+        series.forEach(s => {
+          const v = s.values[i] || 0;
+          const yTop = yAt(cum + v);
+          const yBot = yAt(cum);
+          const bh = Math.max(0, yBot - yTop);
+          svg.appendChild(svgEl('rect', {x: bx, y: yTop, width: bw, height: bh, fill: s.color, rx: 2}));
+          cum += v;
+        });
+        svg.appendChild(svgEl('text', {x: gx + groupW / 2, y: yAt(cum) - 5, 'text-anchor': 'middle', fill: '#d4d4d8', 'font-size': '10.5', 'font-weight': '600'}, opts.topFmt ? opts.topFmt(cum, i) : fmtNum(cum)));
+      } else {
+        const n = Math.max(1, series.length);
+        const totalW = Math.min(groupW * 0.72, n * 32);
+        const bw = Math.max(6, (totalW - (n - 1) * 4) / n);
+        const startX = gx + (groupW - totalW) / 2;
+        series.forEach((s, si) => {
+          const v = s.values[i] || 0;
+          const y = yAt(v);
+          const bh = Math.max(0, yAt(0) - y);
+          svg.appendChild(svgEl('rect', {x: startX + si * (bw + 4), y, width: bw, height: bh, fill: s.color, rx: 3}));
+        });
+      }
+
+      // Hover hit target per category
+      const hit = svgEl('rect', {x: gx, y: pad.t, width: groupW, height: ch, fill: 'transparent', style: 'cursor:pointer'});
+      hit.addEventListener('mouseenter', evt => {
+        const rows = series.map(s => ({label: s.name, color: s.color, value: opts.vFmt ? opts.vFmt(s.values[i], s, i) : fmtNum(s.values[i])}));
+        if (stacked) rows.push({label: 'Total', value: opts.topFmt ? opts.topFmt(series.reduce((a, s) => a + (s.values[i] || 0), 0), i) : fmtNum(series.reduce((a, s) => a + (s.values[i] || 0), 0))});
+        showTip(evt, opts.tipTitle ? opts.tipTitle(i) : lab, rows, opts.noteAt ? opts.noteAt(i) : null);
+      });
+      hit.addEventListener('mousemove', moveTip);
+      hit.addEventListener('mouseleave', hideTip);
+      svg.appendChild(hit);
+    });
+    container.appendChild(svg);
+  }
+
+  // Diverging Horizontal Bar Chart (Channel Deltas)
+  function renderDivergingChart(container, rows) {
+    container.replaceChildren();
+    const W = 560;
+    const rowH = 38;
+    const pad = {t: 14, r: 44, b: 28, l: 155};
+    const H = pad.t + pad.b + rows.length * rowH;
+    const cw = W - pad.l - pad.r;
+
+    let maxAbs = 10;
+    rows.forEach(r => { maxAbs = Math.max(maxAbs, Math.abs(r.and), Math.abs(r.ios)); });
+    maxAbs = Math.ceil(maxAbs / 10) * 10;
+    const xZero = pad.l + (maxAbs / (maxAbs + Math.max(10, maxAbs * 0.25))) * cw;
+    const scale = (xZero - pad.l) / maxAbs;
+
+    const svg = svgEl('svg', {viewBox: `0 0 ${W} ${H}`});
+    svg.appendChild(svgEl('line', {x1: xZero, y1: pad.t, x2: xZero, y2: H - pad.b, stroke: '#52525b', 'stroke-width': 1.2}));
+
+    rows.forEach((r, idx) => {
+      const y = pad.t + idx * rowH;
+      svg.appendChild(svgEl('line', {x1: pad.l, y1: y + rowH - 2, x2: W - pad.r, y2: y + rowH - 2, stroke: '#1f1f24', 'stroke-width': 1}));
+      svg.appendChild(svgEl('text', {x: pad.l - 10, y: y + 21, 'text-anchor': 'end', fill: '#e4e4e7', 'font-size': '11.5', 'font-weight': '600'}, r.label));
+
+      // Android bar (top half)
+      const aw = Math.abs(r.and) * scale;
+      const ax = r.and < 0 ? xZero - aw : xZero;
+      svg.appendChild(svgEl('rect', {x: ax, y: y + 6, width: Math.max(2, aw), height: 10, fill: COLORS.android, rx: 2}));
+      svg.appendChild(svgEl('text', {
+        x: r.and < 0 ? ax - 4 : ax + aw + 4, y: y + 14.5,
+        'text-anchor': r.and < 0 ? 'end' : 'start', fill: r.and < 0 ? '#6ee7b7' : '#34d399', 'font-size': '10.5', 'font-weight': '650'
+      }, fmtSigned(r.and)));
+
+      // iOS bar (bottom half)
+      const iw = Math.abs(r.ios) * scale;
+      const ix = r.ios < 0 ? xZero - iw : xZero;
+      svg.appendChild(svgEl('rect', {x: ix, y: y + 19, width: Math.max(2, iw), height: 10, fill: COLORS.ios, rx: 2}));
+      svg.appendChild(svgEl('text', {
+        x: r.ios < 0 ? ix - 4 : ix + iw + 4, y: y + 27.5,
+        'text-anchor': r.ios < 0 ? 'end' : 'start', fill: '#fdba74', 'font-size': '10.5', 'font-weight': '650'
+      }, fmtSigned(r.ios)));
+
+      const hit = svgEl('rect', {x: 0, y, width: W, height: rowH, fill: 'transparent', style: 'cursor:pointer'});
+      hit.addEventListener('mouseenter', evt => {
+        showTip(evt, r.label + ' (Aug → Nov)', [
+          {label: 'Android', color: COLORS.android, value: `${r.and_aug} → ${r.and_nov} (${fmtSigned(r.and)})`},
+          {label: 'iOS', color: COLORS.ios, value: `${r.ios_aug} → ${r.ios_nov} (${fmtSigned(r.ios)})`}
+        ], r.note || null);
+      });
+      hit.addEventListener('mousemove', moveTip);
+      hit.addEventListener('mouseleave', hideTip);
+      svg.appendChild(hit);
+    });
+
+    svg.appendChild(svgEl('text', {x: xZero, y: H - 8, 'text-anchor': 'middle', class: 'axis-text'}, '0 (No change)'));
+    container.appendChild(svg);
+  }
+
+  // Interactive Legend helper
+  function renderLegend(container, series, onToggle) {
+    container.replaceChildren();
+    series.forEach(s => {
+      const item = el('span', {class: 'leg-item' + (s.hidden ? ' off' : '')});
+      item.appendChild(el('span', {class: 'leg-swatch', style: {background: s.color}}));
+      item.appendChild(document.createTextNode(s.name));
+      if (onToggle) {
+        item.addEventListener('click', () => {
+          s.hidden = !s.hidden;
+          // prevent hiding all
+          if (series.every(x => x.hidden)) s.hidden = false;
+          onToggle();
+        });
+      }
+      container.appendChild(item);
+    });
+  }
+
+  // Sortable Table builder (safe DOM only)
+  function renderTable(container, columns, rows, defaultSort) {
+    let sortKey = defaultSort ? defaultSort.key : null;
+    let sortDir = defaultSort ? (defaultSort.dir || -1) : -1;
+
+    function draw() {
+      container.replaceChildren();
+      const sorted = [...rows];
+      if (sortKey) {
+        sorted.sort((a, b) => {
+          const av = a[sortKey], bv = b[sortKey];
+          if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * sortDir;
+          return String(av || '').localeCompare(String(bv || '')) * sortDir;
+        });
+      }
+      const tbl = el('table');
+      const thead = el('thead');
+      const htr = el('tr');
+      columns.forEach(c => {
+        const th = el('th', {class: (c.num ? 'num ' : '') + (c.sortable ? 'sortable' : '')});
+        const arrow = sortKey === c.key ? (sortDir > 0 ? ' ▲' : ' ▼') : '';
+        th.textContent = c.label + arrow;
+        if (c.sortable) {
+          th.addEventListener('click', () => {
+            if (sortKey === c.key) sortDir = -sortDir;
+            else { sortKey = c.key; sortDir = c.num ? -1 : 1; }
+            draw();
+          });
+        }
+        htr.appendChild(th);
+      });
+      thead.appendChild(htr);
+      tbl.appendChild(thead);
+
+      const tbody = el('tbody');
+      sorted.forEach(r => {
+        const tr = el('tr');
+        columns.forEach(c => {
+          const td = el('td', {class: (c.num ? 'num ' : '') + (c.cls ? (typeof c.cls === 'function' ? c.cls(r) : c.cls) : '')});
+          if (c.render) {
+            const node = c.render(r);
+            if (node instanceof Node) td.appendChild(node);
+            else td.textContent = String(node);
+          } else {
+            td.textContent = r[c.key] === undefined || r[c.key] === null ? '—' : String(r[c.key]);
+          }
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+      tbl.appendChild(tbody);
+      container.appendChild(tbl);
+    }
+    draw();
+  }
+
+  // Segmented control helper
+  function wireSeg(id, onChange) {
+    const group = document.getElementById(id);
+    if (!group) return;
+    group.querySelectorAll('.seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        group.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        onChange(btn.getAttribute('data-val'));
+      });
+    });
+  }
+
+  // =========================================================================
+  // 0. EVENT TIMELINE STRIP & TABS
+  // =========================================================================
+  const EVENTS = [
+    {date: 'Aug 28', label: 'WA same_leader 15d cooldown (PR #4056)', color: '#a78bfa'},
+    {date: 'Sep 1',  label: 'Google Ads stopped + Android PR #330 Singular IO', color: '#10b981'},
+    {date: 'Sep 11', label: 'iOS v13.3 headless-boot fix', color: '#f97316'},
+    {date: 'Sep 19', label: 'Home Upsell Bottom Sheet live', color: '#0ea5e9'},
+    {date: 'Oct 13', label: 'WA PR #4375/#4332 (2h trigger + lib links)', color: '#a78bfa'},
+    {date: 'Oct 15', label: 'iOS 13.7 / And 0.11.5 PDP top-fold', color: '#f97316'},
+    {date: 'Oct 21', label: 'Android v0.11.6 PR #349 deferred DL hotfix', color: '#10b981'},
+    {date: 'Oct 22', label: 'WA DND filter (PR #4421)', color: '#a78bfa'},
+    {date: 'Oct 26', label: 'Group platform fee → 8%', color: '#f59e0b'},
+    {date: 'Nov 3',  label: '586 courses raised to ₹799 base', color: '#f87171'},
+    {date: 'Nov 1–11', label: 'Zero group pushes scheduled', color: '#71717a'}
+  ];
+  const evStrip = document.getElementById('event-strip');
+  evStrip.appendChild(el('span', {class: 'event-strip-title'}, 'Timeline'));
+  EVENTS.forEach(ev => {
+    const p = el('span', {class: 'ev-pill'});
+    p.appendChild(el('span', {class: 'ev-dot', style: {background: ev.color}}));
+    const b = el('strong', {style: {color: '#fafafa'}}, ev.date + ':');
+    p.appendChild(b);
+    p.appendChild(document.createTextNode(' ' + ev.label));
+    evStrip.appendChild(p);
+  });
+
+  function switchTab(tabName) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-tab') === tabName));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tabName));
+  }
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => switchTab(btn.getAttribute('data-tab')));
+  });
+  const TAB_KEYS = ['overview', 'android', 'pricing', 'intl', 'actions', 'explanations'];
+  document.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    const idx = parseInt(e.key, 10) - 1;
+    if (idx >= 0 && idx < TAB_KEYS.length) switchTab(TAB_KEYS[idx]);
+  });
+
+  // =========================================================================
+  // TAB 1: OVERVIEW & TRENDS
+  // =========================================================================
+  const andAug = DATA.monthly_db.ANDROID['2026-08'], andNov = DATA.monthly_db.ANDROID['2026-11'];
+  const iosAug = DATA.monthly_db.IOS['2026-08'], iosNov = DATA.monthly_db.IOS['2026-11'];
+  const webAug = DATA.monthly_db.WEB['2026-08'], webNov = DATA.monthly_db.WEB['2026-11'];
+
+  const kpiWrap = document.getElementById('kpi-tiles');
+  [
+    {cls: 'and', label: 'Android Online Group (>₹50)', val: fmtNum(andNov.std50_u), delta: '-36.6% vs Aug', dCls: 'neg', sub: `366 Aug → 232 Nov (Jul peak: 420, −45%). Orders 494 → 307.`},
+    {cls: 'ios', label: 'iOS Online Group (>₹50)', val: fmtNum(iosNov.std50_u), delta: '-23.1% vs Aug', dCls: 'neg', sub: `312 Aug → 240 Nov (Jul peak: 332, −28%). Overtook Android in Nov.`},
+    {cls: 'web', label: 'Web Group Buyers (>₹50)', val: fmtNum(webNov.grp50_u), delta: '+13.3% vs Aug', dCls: 'pos', sub: `3,313 Aug → 3,752 Nov (+14.5% vs Oct). Meta ads offset ₹799 hike.`},
+    {cls: 'purple', label: 'App 1:1 Buyers (Contrast)', val: `${andNov.o3_u} / ${iosNov.o3_u}`, delta: 'iOS +79% vs Aug', dCls: 'pos', sub: `Android 116 → 141 (+22%); iOS 141 → 253 (6-mo overall high: 515 buyers).`}
+  ].forEach(k => {
+    const t = el('div', {class: 'tile ' + k.cls});
+    t.appendChild(el('div', {class: 'tile-label'}, k.label));
+    const m = el('div', {class: 'tile-main'});
+    m.appendChild(el('span', {class: 'tile-val'}, k.val));
+    m.appendChild(el('span', {class: 'tile-delta ' + k.dCls}, k.delta));
+    t.appendChild(m);
+    t.appendChild(el('div', {class: 'tile-sub'}, k.sub));
+    kpiWrap.appendChild(t);
+  });
+
+  // Main Trend Chart
+  let trendGran = 'monthly', trendMetric = 'std50';
+  const trendVisibility = {and: false, ios: false, web: true}; // Web hidden by default on buyers scale so Android vs iOS stands out
+
+  function drawMainTrend() {
+    const chartBox = document.getElementById('main-trend-chart');
+    const legBox = document.getElementById('main-trend-legend');
+    const callout = document.getElementById('main-trend-callout');
+
+    let labels, series, annotations = [];
+    if (trendGran === 'monthly') {
+      labels = MONTHS.map(m => MONTH_LABELS[m] + ' 26');
+      const getM = (plat, m) => {
+        const d = DATA.monthly_db[plat][m];
+        if (trendMetric === 'std50') return d.std50_u;
+        if (trendMetric === 'grp50') return d.grp50_u;
+        if (trendMetric === 'ord') return d.grp50_ord;
+        return d.o3_u;
+      };
+      series = [
+        {id: 'and', name: 'Android', color: COLORS.android, values: MONTHS.map(m => getM('ANDROID', m)), hidden: trendVisibility.and},
+        {id: 'ios', name: 'iOS', color: COLORS.ios, values: MONTHS.map(m => getM('IOS', m)), hidden: trendVisibility.ios},
+        {id: 'web', name: 'Web (toggle for scale)', color: COLORS.web, values: MONTHS.map(m => getM('WEB', m)), hidden: trendVisibility.web, dashed: true}
+      ];
+      annotations = [
+        {index: 3, label: 'Sep: Google Ads off + PR #330', color: '#10b981'},
+        {index: 5, label: 'Nov: 8% fee + ₹799', color: '#f87171'}
+      ];
+    } else {
+      labels = DATA.weekly.map(w => w.wk.slice(5));
+      const getW = (w, plat) => {
+        if (trendMetric === 'std50') return plat === 'and' ? w.and_std : plat === 'ios' ? w.ios_std : w.web_u;
+        if (trendMetric === 'ord') return plat === 'and' ? w.and_ord : plat === 'ios' ? w.ios_ord : w.web_u;
+        return plat === 'and' ? w.and_u : plat === 'ios' ? w.ios_u : w.web_u;
+      };
+      series = [
+        {id: 'and', name: 'Android', color: COLORS.android, values: DATA.weekly.map(w => getW(w, 'and')), hidden: trendVisibility.and},
+        {id: 'ios', name: 'iOS', color: COLORS.ios, values: DATA.weekly.map(w => getW(w, 'ios')), hidden: trendVisibility.ios},
+        {id: 'web', name: 'Web (toggle)', color: COLORS.web, values: DATA.weekly.map(w => getW(w, 'web')), hidden: trendVisibility.web, dashed: true}
+      ];
+      const idxOf = d => DATA.weekly.findIndex(w => w.wk === d);
+      annotations = [
+        {index: idxOf('2026-08-31'), label: 'Sep 1: Google Ads off / PR #330', color: '#10b981'},
+        {index: idxOf('2026-10-12'), label: 'Oct 15: iOS 13.7', color: '#f97316'},
+        {index: idxOf('2026-10-26'), label: 'Oct 26: 8% fee', color: '#f59e0b'},
+        {index: idxOf('2026-11-02'), label: 'Nov 3: ₹799 + no push', color: '#f87171'}
+      ];
+    }
+
+    renderLegend(legBox, series, () => {
+      series.forEach(s => { trendVisibility[s.id] = !!s.hidden; });
+      drawMainTrend();
+    });
+    renderLineChart(chartBox, {
+      labels, series, annotations, height: 300,
+      tipTitle: i => trendGran === 'weekly' ? 'Week of ' + DATA.weekly[i].wk : labels[i]
+    });
+
+    callout.replaceChildren();
+    const strong = el('strong', null, trendMetric === 'o3' ? '1:1 Contrast: ' : 'Takeaway: ');
+    callout.appendChild(strong);
+    callout.appendChild(document.createTextNode(
+      trendMetric === 'o3'
+        ? 'While online group fell on both apps, 1:1 bookings surged (+22% Android, +79% iOS Aug→Nov). Offline tickets also rose (Android 18→29, iOS 21→32). The problem is strictly online paid group.'
+        : 'Android led iOS by +54 online group buyers in Aug (366 vs 312), then fell every month until iOS overtook Android in Nov (240 vs 232). Weekly volume broke sharply at w/c Oct 26 (8% fee), stayed depressed through Nov 1–16 (₹799 + push gap), and rebounded better on iOS in w/c Nov 23 (80 vs 71).'
+    ));
+  }
+  wireSeg('trend-gran', v => { trendGran = v; drawMainTrend(); });
+  wireSeg('trend-metric', v => { trendMetric = v; drawMainTrend(); });
+  drawMainTrend();
+
+  // New vs Repeat Chart
+  let nrPlat = 'ANDROID';
+  function drawNewRep() {
+    const labels = MONTHS.map(m => MONTH_LABELS[m]);
+    const series = [
+      {name: 'True New Paid Buyers', color: COLORS.sky, values: MONTHS.map(m => DATA.monthly_db[nrPlat][m].new_paid_u)},
+      {name: 'Repeat Paid Buyers', color: nrPlat === 'ANDROID' ? COLORS.android : COLORS.ios, values: MONTHS.map(m => DATA.monthly_db[nrPlat][m].rep_paid_u)}
+    ];
+    renderLegend(document.getElementById('newrep-legend'), series);
+    renderBarChart(document.getElementById('newrep-chart'), {labels, series, stacked: true, height: 245});
+    const c = document.getElementById('newrep-callout');
+    c.replaceChildren();
+    c.appendChild(el('strong', null, nrPlat === 'ANDROID' ? 'Two-wave Android loss: ' : 'iOS pattern: '));
+    c.appendChild(document.createTextNode(
+      nrPlat === 'ANDROID'
+        ? 'Wave 1 (Jul–Sep) was New Paid buyers collapsing 225 → 154 → 94 → 82 (−64% vs Jul) while Repeat actually rose (204 → 235). Wave 2 (Nov) was Repeat buyers falling 220 → 177 (−20%) after the 8% fee + ₹799 raise.'
+        : 'New Paid buyers fell 167 (Jul) → 114 (Aug) → 80 (Sep) and stabilized (~81–86). Repeat dipped in Oct (226 → 192, during iOS 13.7–13.9) and held flat in Nov (188).'
+    ));
+  }
+  wireSeg('newrep-plat', v => { nrPlat = v; drawNewRep(); });
+  drawNewRep();
+
+  // Supply & Pushes chart
+  (function() {
+    const labels = DATA.supply.map(s => MONTH_LABELS[s.mo]);
+    const series = [
+      {name: 'Paid Online Sessions Held', color: COLORS.purple, values: DATA.supply.map(s => s.inst)},
+      {name: 'Group Broadcast Pushes (×5 scale in chart)', color: COLORS.amber, values: DATA.supply.map(s => s.grp_push * 5)}
+    ];
+    renderLegend(document.getElementById('supply-legend'), [
+      {name: 'Paid Online Sessions Held', color: COLORS.purple},
+      {name: 'Daily Group Pushes (hover for exact count)', color: COLORS.amber}
+    ]);
+    renderBarChart(document.getElementById('supply-chart'), {
+      labels, series, stacked: false, height: 245,
+      vFmt: (v, s, i) => s.color === COLORS.amber ? `${DATA.supply[i].grp_push} pushes` : `${v} instances (${DATA.supply[i].leaders} leaders)`
+    });
+  })();
+
+  // Dual-View Table
+  let dualPlat = 'BOTH';
+  function drawDualTable() {
+    const rows = [];
+    const plats = dualPlat === 'BOTH' ? [['ANDROID','android'], ['IOS','swift']] : dualPlat === 'ANDROID' ? [['ANDROID','android']] : [['IOS','swift']];
+    plats.forEach(([plat, lib]) => {
+      MONTHS.forEach(mo => {
+        const db = DATA.monthly_db[plat][mo];
+        const mp = DATA.mp_monthly[lib][mo];
+        const ratioGrp = pct(db.grp50_u, mp.pv);
+        const ratioAll = pct(db.all_u, mp.pv);
+        const faGrp = mp.fa_pdp ? pct(mp.fa_rs2, mp.fa_pdp) : null;
+        const anyGrp = mp.pdp_paid ? pct(mp.any_rs2, mp.pdp_paid) : null;
+        rows.push({
+          plat, mo: MONTH_LABELS[mo] + ' 26', moRaw: mo, vis: mp.pv,
+          grp50: db.grp50_u, std50: db.std50_u, o3: db.o3_u,
+          ratioGrp, ratioAll, faGrp, faDen: mp.fa_pdp, faNum: mp.fa_rs2, anyGrp
+        });
+      });
+    });
+    renderTable(document.getElementById('dual-table'), [
+      {key: 'plat', label: 'App', render: r => el('span', {class: 'badge ' + (r.plat === 'ANDROID' ? 'and' : 'ios')}, r.plat)},
+      {key: 'mo', label: 'Month', cls: 'strong'},
+      {key: 'vis', label: 'Visitors', num: true, render: r => fmtNum(r.vis) + (r.plat === 'IOS' && (r.moRaw === '2026-08' || r.moRaw === '2026-09') ? '*' : '')},
+      {key: 'grp50', label: 'Group (>₹50)', num: true, cls: 'strong', render: r => fmtNum(r.grp50)},
+      {key: 'std50', label: 'Online', num: true, render: r => fmtNum(r.std50)},
+      {key: 'o3', label: '1:1', num: true, render: r => fmtNum(r.o3)},
+      {key: 'ratioGrp', label: 'Grp Ratio', num: true, render: r => el('span', {class: r.moRaw === '2026-11' && r.plat === 'ANDROID' ? 'neg-txt' : 'strong'}, fmtPct(r.ratioGrp, 2))},
+      {key: 'ratioAll', label: 'All Ratio', num: true, render: r => fmtPct(r.ratioAll, 2)},
+      {key: 'faGrp', label: '1-Sess 1st CR', num: true, render: r => r.faGrp === null ? '—' : `${fmtPct(r.faGrp, 2)} (${r.faNum}/${fmtNum(r.faDen)})`},
+      {key: 'anyGrp', label: 'Any-Sess CR', num: true, render: r => r.anyGrp === null ? '—' : fmtPct(r.anyGrp, 2)}
+    ], rows);
+  }
+  wireSeg('dual-plat', v => { dualPlat = v; drawDualTable(); });
+  drawDualTable();
+
+  // =========================================================================
+  // TAB 2: WHY ANDROID FELL HARDER
+  // =========================================================================
+  let pathPlat = 'android';
+  function drawPathChart() {
+    const mos = ['2026-08','2026-09','2026-10','2026-11'];
+    const labels = mos.map(m => MONTH_LABELS[m]);
+    const series = [
+      {name: 'Direct Deep-Link Pass-Through (≤10s, no click)', color: COLORS.neg, values: mos.map(m => DATA.mp_monthly[pathPlat][m].direct_le10s)},
+      {name: 'Organic Home Browse (card click / listing)', color: COLORS.android, values: mos.map(m => DATA.mp_monthly[pathPlat][m].via_browse)},
+      {name: 'No-Home Direct PDP Entry', color: COLORS.web, values: mos.map(m => DATA.mp_monthly[pathPlat][m].no_home_pdp)}
+    ];
+    renderLegend(document.getElementById('path-legend'), series);
+    renderBarChart(document.getElementById('path-chart'), {labels, series, stacked: true, height: 255});
+    const c = document.getElementById('path-callout');
+    c.replaceChildren();
+    c.className = 'callout ' + (pathPlat === 'android' ? 'neg' : 'pos');
+    c.appendChild(el('strong', null, pathPlat === 'android' ? 'Core Discovery: ' : 'iOS Contrast: '));
+    c.appendChild(document.createTextNode(
+      pathPlat === 'android'
+        ? 'On Android, over half of "home → paid group PDP" in Aug was ≤10s deep-link pass-through (2,246 users). Direct pass-through crashed −925 users (−41%) by Nov (to 1,210 in Oct / 1,321 in Nov), while organic browsing fell a smaller −395 (2,095 → 1,700).'
+        : 'On iOS, total deep-link paid PDPs (Direct ≤10s + No-Home Entry) stayed completely stable: 814 (Aug) → 707 (Sep) → 819 (Oct) → 786 (Nov). Newer iOS builds simply loaded home behind deep links.'
+    ));
+  }
+  wireSeg('path-plat', v => { pathPlat = v; drawPathChart(); });
+  drawPathChart();
+
+  // Logged-In vs Logged-Out Paid PDP Chart
+  let liPlat = 'android';
+  function drawLiChart() {
+    const mos = ['2026-08','2026-09','2026-10','2026-11'];
+    const labels = mos.map(m => MONTH_LABELS[m]);
+    const series = [
+      {name: 'Logged-In Paid PDP Viewers', color: COLORS.sky, values: mos.map(m => DATA.mp_monthly[liPlat][m].li_pdp)},
+      {name: 'Logged-Out Paid PDP Viewers', color: COLORS.amber, values: mos.map(m => DATA.mp_monthly[liPlat][m].lo_pdp)}
+    ];
+    renderLegend(document.getElementById('li-legend'), series);
+    renderBarChart(document.getElementById('li-chart'), {
+      labels, series, stacked: false, height: 255,
+      vFmt: (v, s, i) => {
+        const m = DATA.mp_monthly[liPlat][mos[i]];
+        const rs = s.color === COLORS.sky ? m.li_rs : m.lo_rs;
+        const pv = s.color === COLORS.sky ? m.li_pv : m.lo_pv;
+        return `${fmtNum(v)} PDPs (${rs} buyers | ${fmtNum(pv)} visitors)`;
+      }
+    });
+    const c = document.getElementById('li-callout');
+    c.replaceChildren();
+    c.appendChild(el('strong', null, liPlat === 'android' ? 'Android Logged-Out Collapse: ' : 'iOS Stability: '));
+    c.appendChild(document.createTextNode(
+      liPlat === 'android'
+        ? 'Logged-out Android visitors stayed ~4,000–4,116/mo, yet their Paid Group PDP reach crashed −67% (1,869 Aug → 1,035 Sep → 617 Oct → 779 Nov) and buyers collapsed −69% (78 → 24). Logged-in paid PDP viewers held ~2,000–2,113.'
+        : 'Logged-in iOS paid PDP viewers held flat (1,959 → 1,898), and logged-out fell a much smaller −28% (597 → 427; buyers 47 → 32).'
+    ));
+  }
+  wireSeg('li-plat', v => { liPlat = v; drawLiChart(); });
+  drawLiChart();
+
+  // Daily 108-day Timeline Chart
+  let dailyMetric = 'paid_pct', dailySmooth = '7d';
+  const dailyVis = {and: false, ios: false};
+  function movingAvg(arr, win) {
+    return arr.map((_, i) => {
+      let s = 0, c = 0;
+      for (let j = Math.max(0, i - win + 1); j <= i; j++) { s += arr[j]; c++; }
+      return Number((s / c).toFixed(1));
+    });
+  }
+  function drawDailyChart() {
+    const rawAnd = DATA.daily_mp.map(d => d['and_' + dailyMetric]);
+    const rawIos = DATA.daily_mp.map(d => d['ios_' + dailyMetric]);
+    const vAnd = dailySmooth === '7d' ? movingAvg(rawAnd, 7) : rawAnd;
+    const vIos = dailySmooth === '7d' ? movingAvg(rawIos, 7) : rawIos;
+    const isPct = dailyMetric !== 'hm';
+    const labels = DATA.daily_mp.map(d => d.date.slice(5));
+    const idxOf = dt => DATA.daily_mp.findIndex(d => d.date === dt);
+    const series = [
+      {id: 'and', name: 'Android', color: COLORS.android, values: vAnd, hidden: dailyVis.and},
+      {id: 'ios', name: 'iOS', color: COLORS.ios, values: vIos, hidden: dailyVis.ios}
+    ];
+    renderLegend(document.getElementById('daily-legend'), series, () => {
+      series.forEach(s => { dailyVis[s.id] = !!s.hidden; });
+      drawDailyChart();
+    });
+    renderLineChart(document.getElementById('daily-chart'), {
+      labels, series, height: 315, hideDots: true, maxXLabels: 12,
+      yFmt: v => isPct ? v.toFixed(0) + '%' : fmtNum(Math.round(v)),
+      vFmt: v => isPct ? v.toFixed(1) + '%' : fmtNum(Math.round(v)),
+      tipTitle: i => DATA.daily_mp[i].date + (dailySmooth === '7d' ? ' (7d avg)' : ''),
+      annotations: [
+        {index: idxOf('2026-09-01'), label: 'Sep 1: Google Ads off / PR #330', color: '#10b981'},
+        {index: idxOf('2026-09-11'), label: 'Sep 11: iOS 13.3 boot fix', color: '#f97316'},
+        {index: idxOf('2026-09-19'), label: 'Sep 19: Upsell BS', color: '#0ea5e9'},
+        {index: idxOf('2026-10-21'), label: 'Oct 21: PR #349', color: '#34d399'},
+        {index: idxOf('2026-10-26'), label: 'Oct 26: 8% fee', color: '#f59e0b'},
+        {index: idxOf('2026-11-03'), label: 'Nov 3: ₹799', color: '#f87171'}
+      ],
+      noteAt: i => {
+        const dt = DATA.daily_mp[i].date;
+        if (dt === '2026-09-01' || dt === '2026-09-02') return 'Google Ads stopped + Android PR #330 (Singular on IO thread)';
+        if (dt >= '2026-09-11' && dt <= '2026-09-14') return 'iOS v13.3 fixed headless background booting (phantom home views dropped 2×)';
+        if (dt === '2026-10-26') return 'Group platform fee raised to 8%';
+        if (dt === '2026-11-03') return '586 group courses raised to ₹799 base';
+        return null;
+      }
+    });
+  }
+  wireSeg('daily-metric', v => { dailyMetric = v; drawDailyChart(); });
+  wireSeg('daily-smooth', v => { dailySmooth = v; drawDailyChart(); });
+  drawDailyChart();
+
+  // Channel Delta Diverging Bar Chart
+  (function() {
+    const chOrder = [
+      {k: 'WhatsApp automated', note: 'Aug 28 PR #4056 15d cooldown + Oct 13 PR #4332/#4375 + Oct 22 PR #4421 DND filter'},
+      {k: 'Play Store organic', note: 'Steady Jun→Nov drop (46→9) + Android GuestUser.utm blank from Aug'},
+      {k: 'Google Ads', note: 'Paused Sep 1 (24→0 Android; 0 impact on iOS)'},
+      {k: 'Meta Ads', note: 'Android deferred deep link broken Sep–Oct; fixed late Oct (PR #349)'},
+      {k: 'Push notifications', note: 'Zero group pushes Nov 1–11 (19 Nov vs 31 Oct)'},
+      {k: 'Leader self-promo', note: 'Lower leader self-promo links in Nov'},
+      {k: 'No UTM (direct/organic)', note: 'iOS ~80% no-UTM; reflects iOS Intl drop (−31) & lower installs'}
+    ];
+    const rows = chOrder.map(c => {
+      const a = DATA.channels.ANDROID[c.k] || {};
+      const i = DATA.channels.IOS[c.k] || {};
+      return {
+        label: c.k, note: c.note,
+        and_aug: a['2026-08'] || 0, and_nov: a['2026-11'] || 0, and: (a['2026-11'] || 0) - (a['2026-08'] || 0),
+        ios_aug: i['2026-08'] || 0, ios_nov: i['2026-11'] || 0, ios: (i['2026-11'] || 0) - (i['2026-08'] || 0)
+      };
+    });
+    renderLegend(document.getElementById('chan-legend'), [
+      {name: 'Android Δ Buyers (Aug → Nov)', color: COLORS.android},
+      {name: 'iOS Δ Buyers (Aug → Nov)', color: COLORS.ios}
+    ]);
+    renderDivergingChart(document.getElementById('chan-chart'), rows);
+  })();
+
+  // Direct Deep-Link UTM & Rails Table
+  let railView = 'utm';
+  function drawRailTable() {
+    const box = document.getElementById('rail-table');
+    if (railView === 'utm') {
+      const rows = DATA.direct_utm.android.map(r => ({...r, delta: r.nov - r.aug}));
+      renderTable(box, [
+        {key: 'utm', label: 'Android Direct-to-PDP UTM', cls: 'strong', sortable: true},
+        {key: 'aug', label: 'Aug', num: true, sortable: true, render: r => fmtNum(r.aug)},
+        {key: 'sep', label: 'Sep', num: true, sortable: true, render: r => fmtNum(r.sep)},
+        {key: 'oct', label: 'Oct', num: true, sortable: true, render: r => fmtNum(r.oct)},
+        {key: 'nov', label: 'Nov', num: true, sortable: true, render: r => fmtNum(r.nov)},
+        {key: 'delta', label: 'Aug→Nov', num: true, sortable: true, render: r => el('span', {class: r.delta < 0 ? 'neg-txt' : 'pos-txt'}, fmtSigned(r.delta))}
+      ], rows, {key: 'delta', dir: 1});
+    } else {
+      const lib = railView === 'rails_and' ? 'android' : 'swift';
+      renderTable(box, [
+        {key: 'rail', label: (lib === 'android' ? 'Android' : 'iOS') + ' Rail / Path Before Paid PDP', cls: 'strong', sortable: true},
+        {key: 'aug', label: 'Aug', num: true, sortable: true, render: r => fmtNum(r.aug)},
+        {key: 'sep', label: 'Sep', num: true, sortable: true, render: r => fmtNum(r.sep)},
+        {key: 'oct', label: 'Oct', num: true, sortable: true, render: r => fmtNum(r.oct)},
+        {key: 'nov', label: 'Nov', num: true, sortable: true, render: r => fmtNum(r.nov)},
+        {key: 'delta', label: 'Aug→Nov', num: true, sortable: true, render: r => el('span', {class: r.delta < 0 ? 'neg-txt' : 'pos-txt'}, fmtSigned(r.delta))}
+      ], DATA.rails_to_pdp[lib], {key: 'aug', dir: -1});
+    }
+  }
+  wireSeg('rail-view', v => { railView = v; drawRailTable(); });
+  drawRailTable();
+
+  // =========================================================================
+  // TAB 3: PRICING, FEES & FUNNEL
+  // =========================================================================
+  let fPlat = 'android', fMode = 'fa';
+  function drawFunnel() {
+    const grid = document.getElementById('funnel-grid');
+    grid.replaceChildren();
+    const pDefs = [
+      {key: 'P1_Oct1-25', title: '1. Pre-8% Fee', sub: 'Oct 1–25 (Baseline)', color: COLORS.sky},
+      {key: 'P2_Oct26-Nov3', title: '2. 8% Fee Only', sub: 'Oct 26–Nov 3 (9d)', color: COLORS.amber},
+      {key: 'P3_Nov4-30', title: '3. 8% Fee + ₹799 Base', sub: 'Nov 4–30 (27d)', color: fPlat === 'android' ? COLORS.neg : COLORS.pos}
+    ];
+    const baseD = DATA.periods[fPlat]['P1_Oct1-25'][fMode];
+    pDefs.forEach(pd => {
+      const d = DATA.periods[fPlat][pd.key][fMode];
+      const col = el('div', {class: 'funnel-col'});
+      const h = el('h3');
+      h.appendChild(document.createTextNode(pd.title));
+      const overall = pct(d.rs2, d.pdp);
+      const z = pd.key === 'P3_Nov4-30' ? zTest(baseD.rs2, baseD.pdp, d.rs2, d.pdp) : null;
+      const bdg = el('span', {class: 'badge ' + (z !== null && z <= -1.96 ? 'neg' : z !== null && Math.abs(z) < 1 ? 'pos' : '')},
+        pd.sub + (z !== null ? ` • z=${z.toFixed(2)}` : ''));
+      h.appendChild(bdg);
+      col.appendChild(h);
+
+      const steps = [
+        {lbl: '1. Paid Group PDP (>₹50)', val: d.pdp, rel: 100, stepRate: null},
+        {lbl: '2. Book Now (register_click)', val: d.rc, rel: pct(d.rc, d.pdp), stepRate: pct(d.rc, d.pdp)},
+        {lbl: '3. Checkout (proceed_checkout)', val: d.pc, rel: pct(d.pc, d.pdp), stepRate: pct(d.pc, d.rc)},
+        {lbl: '4. Paid (register_succeed >0)', val: d.rs4, rel: pct(d.rs4, d.pdp), stepRate: pct(d.rs4, d.pc)}
+      ];
+      steps.forEach((st, idx) => {
+        if (st.stepRate !== null) {
+          col.appendChild(el('div', {class: 'f-arrow'}, `↓ Step conv: ${fmtPct(st.stepRate, 1)}`));
+        }
+        const wrap = el('div', {class: 'f-step'});
+        const top = el('div', {class: 'f-step-top'});
+        top.appendChild(el('span', {style: {color: '#e4e4e7'}}, st.lbl));
+        top.appendChild(el('strong', null, fmtNum(st.val)));
+        wrap.appendChild(top);
+        const trk = el('div', {class: 'f-track'});
+        const barW = idx === 0 ? 100 : Math.min(100, Math.max(4, st.rel * 3.2));
+        trk.appendChild(el('div', {class: 'f-fill', style: {width: barW + '%', background: pd.color, opacity: String(1 - idx * 0.14)}}));
+        trk.appendChild(el('span', {class: 'f-pct-in'}, idx === 0 ? '100%' : fmtPct(st.rel, 1)));
+        wrap.appendChild(trk);
+        col.appendChild(wrap);
+      });
+
+      const foot = el('div', {style: {marginTop: '0.7rem', paddingTop: '0.55rem', borderTop: '1px solid #27272a', display: 'flex', justifyContent: 'space-between', fontSize: '12.5px'}});
+      foot.appendChild(el('span', {class: 'muted-txt'}, '2-step PDP → Paid CR:'));
+      foot.appendChild(el('strong', {style: {color: pd.color}}, `${fmtPct(overall, 2)} (${d.rs2}/${fmtNum(d.pdp)})`));
+      col.appendChild(foot);
+      grid.appendChild(col);
+    });
+
+    const p1 = DATA.periods[fPlat]['P1_Oct1-25'][fMode];
+    const p3 = DATA.periods[fPlat]['P3_Nov4-30'][fMode];
+    const zVal = zTest(p1.rs2, p1.pdp, p3.rs2, p3.pdp);
+    const co = document.getElementById('funnel-callout');
+    co.replaceChildren();
+    co.className = 'callout ' + (fPlat === 'android' ? 'neg' : 'pos');
+    co.appendChild(el('strong', null, fPlat === 'android' ? 'Statistically Significant Android Drop: ' : 'iOS Held Flat: '));
+    co.appendChild(document.createTextNode(
+      fPlat === 'android'
+        ? `Post-₹799 (Nov 4–30), Android PDP→Paid fell from ${fmtPct(pct(p1.rs2,p1.pdp),2)} to ${fmtPct(pct(p3.rs2,p3.pdp),2)} (z = ${zVal.toFixed(2)}, −${(100*(1 - (p3.rs2/p3.pdp)/(p1.rs2/p1.pdp))).toFixed(1)}% relative). Both PDP→Book Now (${fmtPct(pct(p1.rc,p1.pdp),1)} → ${fmtPct(pct(p3.rc,p3.pdp),1)}) and Cart→Checkout (${fmtPct(pct(p1.pc,p1.rc),1)} → ${fmtPct(pct(p3.pc,p3.rc),1)}) fell.`
+        : `Post-₹799 (Nov 4–30), iOS PDP→Paid stayed flat at ${fmtPct(pct(p1.rs2,p1.pdp),2)} → ${fmtPct(pct(p3.rs2,p3.pdp),2)} (z = ${zVal.toFixed(2)}). Although iOS saw PDP sticker shock (${fmtPct(pct(p1.rc,p1.pdp),1)} → ${fmtPct(pct(p3.rc,p3.pdp),1)}), cart conversion actually ROSE (${fmtPct(pct(p1.pc,p1.rc),1)} → ${fmtPct(pct(p3.pc,p3.rc),1)}).`
+    ));
+  }
+  wireSeg('funnel-plat', v => { fPlat = v; drawFunnel(); });
+  wireSeg('funnel-mode', v => { fMode = v; drawFunnel(); });
+  drawFunnel();
+
+  // Price-Band Chart
+  let pbPlat = 'ANDROID';
+  function drawPriceBands() {
+    const mos = ['2026-07','2026-08','2026-09','2026-10','2026-11'];
+    const labels = mos.map(m => MONTH_LABELS[m]);
+    const pb = DATA.price_bands[pbPlat];
+    const series = [
+      {name: '₹51–899 (<₹799 base)', color: COLORS.neg, values: mos.map(m => (pb['Rs51-899'] || {})[m] || 0)},
+      {name: '₹900–1,499 (₹799–1,270)', color: COLORS.sky, values: mos.map(m => (pb['Rs900-1499'] || {})[m] || 0)},
+      {name: '₹1,500+', color: COLORS.purple, values: mos.map(m => (pb['Rs1500+'] || {})[m] || 0)},
+      {name: 'DSS ₹39 test', color: COLORS.amber, values: mos.map(m => (pb['DSS <=Rs50'] || {})[m] || 0)}
+    ];
+    renderLegend(document.getElementById('pb-legend'), series);
+    renderBarChart(document.getElementById('pb-chart'), {labels, series, stacked: false, height: 255});
+  }
+  wireSeg('pb-plat', v => { pbPlat = v; drawPriceBands(); });
+  drawPriceBands();
+
+  // Payment Failures Line Chart
+  (function() {
+    const labels = DATA.failures.ANDROID.map(f => MONTH_LABELS[f.mo]);
+    const series = [
+      {name: 'Android Failed-Never-Paid %', color: COLORS.android, values: DATA.failures.ANDROID.map(f => f.dropoff_pct)},
+      {name: 'iOS Failed-Never-Paid %', color: COLORS.ios, values: DATA.failures.IOS.map(f => f.dropoff_pct)},
+      {name: 'Web Failed-Never-Paid %', color: COLORS.web, values: DATA.failures.WEB.map(f => f.dropoff_pct), dashed: true}
+    ];
+    renderLegend(document.getElementById('fail-legend'), series);
+    renderLineChart(document.getElementById('fail-chart'), {
+      labels, series, width: 560, height: 245, maxY: 10,
+      yFmt: v => v.toFixed(0) + '%', vFmt: v => v.toFixed(1) + '%'
+    });
+  })();
+
+  // Run-Rate Table
+  renderTable(document.getElementById('runrate-table'), [
+    {key: 'period', label: 'Window', cls: 'strong'},
+    {key: 'and', label: 'Android Orders/Day', num: true, render: r => el('span', {class: r.and < 10 ? 'neg-txt' : 'strong'}, r.and.toFixed(2))},
+    {key: 'ios', label: 'iOS Orders/Day', num: true, render: r => el('span', {class: r.ios < 9 ? 'neg-txt' : 'strong'}, r.ios.toFixed(2))},
+    {key: 'web', label: 'Web Orders/Day', num: true, render: r => el('span', {class: r.web > 110 ? 'pos-txt' : ''}, r.web.toFixed(2))},
+    {key: 'gap', label: 'Android vs iOS', num: true, render: r => {
+      const diff = r.and - r.ios;
+      return el('span', {class: diff < 0 ? 'neg-txt' : 'pos-txt'}, (diff >= 0 ? '+' : '') + diff.toFixed(2) + '/day');
+    }}
+  ], DATA.run_rates);
+
+  // =========================================================================
+  // TAB 4: INTERNATIONAL & VERSIONS
+  // =========================================================================
+  let geoView = 'index';
+  const geoVis = {ai: false, ii: false, wi: false, aIn: false, iIn: false};
+  function drawGeoChart() {
+    const mos = ['2026-07','2026-08','2026-09','2026-10','2026-11'];
+    const labels = mos.map(m => MONTH_LABELS[m]);
+    const idx = (plat, g) => {
+      const base = DATA.geo_db[plat][g]['2026-08'] || 1;
+      return mos.map(m => Number((100 * (DATA.geo_db[plat][g][m] || 0) / base).toFixed(1)));
+    };
+    const raw = (plat, g) => mos.map(m => DATA.geo_db[plat][g][m] || 0);
+    const series = geoView === 'index' ? [
+      {id: 'iIn', name: 'iOS India', color: COLORS.ios, values: idx('IOS', 'INDIA'), hidden: geoVis.iIn},
+      {id: 'aIn', name: 'Android India', color: COLORS.android, values: idx('ANDROID', 'INDIA'), hidden: geoVis.aIn},
+      {id: 'ii', name: 'iOS International', color: '#fb7185', values: idx('IOS', 'INTL'), dashed: true, hidden: geoVis.ii},
+      {id: 'ai', name: 'Android International', color: '#facc15', values: idx('ANDROID', 'INTL'), dashed: true, hidden: geoVis.ai},
+      {id: 'wi', name: 'Web International', color: COLORS.web, values: idx('WEB', 'INTL'), dashed: true, hidden: geoVis.wi}
+    ] : [
+      {id: 'iIn', name: 'iOS India', color: COLORS.ios, values: raw('IOS', 'INDIA'), hidden: geoVis.iIn},
+      {id: 'aIn', name: 'Android India', color: COLORS.android, values: raw('ANDROID', 'INDIA'), hidden: geoVis.aIn},
+      {id: 'ii', name: 'iOS International', color: '#fb7185', values: raw('IOS', 'INTL'), dashed: true, hidden: geoVis.ii},
+      {id: 'ai', name: 'Android International', color: '#facc15', values: raw('ANDROID', 'INTL'), dashed: true, hidden: geoVis.ai}
+    ];
+    renderLegend(document.getElementById('geo-legend'), series, () => {
+      series.forEach(s => { geoVis[s.id] = !!s.hidden; });
+      drawGeoChart();
+    });
+    renderLineChart(document.getElementById('geo-chart'), {
+      labels, series, width: 560, height: 265, refLine: geoView === 'index' ? 100 : undefined,
+      yFmt: v => geoView === 'index' ? v.toFixed(0) : fmtNum(Math.round(v)),
+      vFmt: v => geoView === 'index' ? v.toFixed(0) + ' (Aug=100)' : fmtNum(v) + ' buyers'
+    });
+  }
+  wireSeg('geo-view', v => { geoView = v; drawGeoChart(); });
+  drawGeoChart();
+
+  // Top Intl Countries Table
+  renderTable(document.getElementById('country-table'), [
+    {key: 'country', label: 'Country', cls: 'strong', sortable: true},
+    {key: 'ios_aug', label: 'iOS Aug', num: true, sortable: true},
+    {key: 'ios_nov', label: 'iOS Nov', num: true, sortable: true, render: r => el('span', {class: r.ios_nov < r.ios_aug ? 'neg-txt' : ''}, r.ios_nov)},
+    {key: 'and_aug', label: 'And Aug', num: true, sortable: true},
+    {key: 'and_nov', label: 'And Nov', num: true, sortable: true},
+    {key: 'web_aug', label: 'Web Aug', num: true, sortable: true},
+    {key: 'web_nov', label: 'Web Nov', num: true, sortable: true, render: r => el('span', {class: r.web_nov < r.web_aug ? 'neg-txt' : ''}, r.web_nov)}
+  ], DATA.intl_countries, {key: 'ios_aug', dir: -1});
+
+  // App Version Table
+  let verPlat = 'android';
+  function drawVerTable() {
+    const rows = DATA.versions[verPlat];
+    renderTable(document.getElementById('ver-table'), [
+      {key: 'mo', label: 'Month', sortable: true, render: r => MONTH_LABELS[r.mo] + ' 26'},
+      {key: 'ver', label: 'Build', cls: 'strong', sortable: true},
+      {key: 'hm', label: 'Home Users', num: true, sortable: true, render: r => fmtNum(r.hm)},
+      {key: 'hm_paid_pct', label: 'Home → Paid PDP %', num: true, sortable: true, render: r => fmtPct(r.hm_paid_pct, 1)},
+      {key: 'pdp', label: 'Paid PDPs', num: true, sortable: true, render: r => fmtNum(r.pdp)},
+      {key: 'rc_pct', label: 'PDP → RC', num: true, sortable: true, render: r => fmtPct(r.rc_pct, 1)},
+      {key: 'pc_pct', label: 'RC → PC', num: true, sortable: true, render: r => fmtPct(r.pc_pct, 1)},
+      {key: 'cr_pct', label: 'Any-Sess PDP → Buy', num: true, sortable: true, render: r => {
+        const low = (verPlat === 'android' && r.cr_pct < 8) || (verPlat === 'swift' && r.cr_pct < 9.5);
+        return el('span', {class: low ? 'neg-txt' : 'pos-txt'}, `${fmtPct(r.cr_pct, 2)} (${r.rs2})`);
+      }}
+    ], rows);
+
+    const vc = document.getElementById('ver-callout');
+    vc.replaceChildren();
+    vc.appendChild(el('strong', null, verPlat === 'android' ? 'Android Binary Proof: ' : 'iOS Version Recovery: '));
+    vc.appendChild(document.createTextNode(
+      verPlat === 'android'
+        ? 'The EXACT SAME Android binary (v0.10.7) fell in Home→Paid PDP from 50.1% (Aug) → 43.0% (Sep) → 36.2% (Oct), proving the Sep/Oct reach decline came from stopped Google Ads, broken deferred links, and CRM/channel shifts — not just a UI change. In Nov, ALL active builds (0.11.8–0.12.1) dropped uniformly to 7.3–7.9% CR after the ₹799 + 8% fee shock.'
+        : 'In Oct, iOS 13.7–13.9 dipped sharply (5.38–9.04% vs 12.4–13.2% on 13.4/13.6). In Nov, v14.0 (the main build, n=1,559) fully recovered to 11.93%. Watch late-Nov v14.2/v14.3 (10.1% / 8.8% on smaller volumes).'
+    ));
+  }
+  wireSeg('ver-plat', v => { verPlat = v; drawVerTable(); });
+  drawVerTable();
+
+  // =========================================================================
+  // TAB 5: SCORECARD & ACTION PLAN
+  // =========================================================================
+  const SCORECARD = [
+    {
+      cat: 'android', title: '1. Android Deferred Deep Links + Google Ads Stop',
+      sub: 'Aug → Oct–Nov • Logged-out paid PDP −67% (1,869 → 617 → 779)',
+      andImpact: '−50 to −70 /mo', iosImpact: '0 (Meta +2)',
+      evidence: 'Google Ads stopped Sep 1 (495 → 0 direct PDPs, −24 buyers). Android PR #330 (Sep 1) moved Singular init off main thread; PR #349 (Oct 21) restored ProGuard keep rules for Meta DDL/GAID/InstallReferrer. Play organic fell 34 → 9.'
+    },
+    {
+      cat: 'android', title: '2. Automated WhatsApp CRM Cooldown, 2h Trigger & Link Changes',
+      sub: 'Aug 28 (PR #4056) + Oct 13 (PR #4332/#4375/#4380) + Oct 22 (PR #4421)',
+      andImpact: '−44 /mo (−65%)', iosImpact: '−9 /mo (−47%)',
+      evidence: '15-day SAME_LEADER_CRM cooldown (Aug 28) + moving trigger to 2h before session (Oct 13, PR #4332) + DND filter (Oct 22, PR #4421) cut same_leader_crm 19→5 Android, 11→2 iOS, 22→2 Web. PR #4375/#4380 (Oct 13) also moved WA confirmation & appOnly reminders to static Singular Library URLs (no spk/UTMs); Android wa_notif direct PDPs fell 456 → 239.'
+    },
+    {
+      cat: 'shared', title: '3. ₹799 Base Price Raise (Nov 3) + 8% Group Fee (Oct 26)',
+      sub: '≈ ₹1,007 checkout floor • Sub-₹900 vanished on both apps',
+      andImpact: '−35 to −50 /mo (CR z=−2.00)', iosImpact: '−15 to −25 /mo (CR flat)',
+      evidence: 'Sub-₹900 lines fell 60→6 (Android) and 52→12 (iOS) without migrating to ₹900–1,499. Android PDP→Buy fell 5.60% → 4.34% (z=−2.00; any-sess 11.17% → 8.63%, z=−3.12). iOS held 7.10% → 7.03% (z=−0.08).'
+    },
+    {
+      cat: 'ios', title: '4. Platform-Wide International Collapse',
+      sub: 'Aug → Nov • Half of iOS total buyer loss',
+      andImpact: '−13 /mo (−57%)', iosImpact: '−31 /mo (−44%)',
+      evidence: 'International group buyers fell across ALL platforms (iOS 71→40, Android 23→10, Web 175→97). iOS India was flat Sep→Nov (243→232→229); iOS Intl CR fell 23.1% → 15.9% (z=−2.07) alongside ~16–17% Intl platform fees.'
+    },
+    {
+      cat: 'shared', title: '5. Supply Contraction + Nov 1–11 Group Push Gap',
+      sub: 'Sessions −22% to −30% vs Sep • Zero group pushes Nov 1–11',
+      andImpact: '−13 to −22 /mo', iosImpact: '−5 to −10 /mo',
+      evidence: 'Paid online sessions fell 238 (Sep) → 166 (Oct) → 185 (Nov). Group pushes fell 31 (Oct) → 19 (Nov). Android Push broadcast buyers fell 42 Sep → 26 Nov; iOS push clicks fell 1,276 → 930 (−27%).'
+    },
+    {
+      cat: 'android', title: '6. Organic Home Discovery Softening & Upsell Diversion',
+      sub: 'Group 1A −341 Android PDPs • Upsell BS 2,406 Android views/mo',
+      andImpact: '−15 to −25 /mo', iosImpact: 'Neutral / Offset',
+      evidence: 'Organic home browse fell 29.8% → 26.2% on Android (removed Practices rail, Group 1A −341, hybrid/course listings −228), plus Upsell BS diverted home users to Offline PPP 7344 & 1:1 promos. New Deity rail added +233/+239 in Nov.'
+    },
+    {
+      cat: 'ios', title: '7. iOS 13.7–13.9 Oct Dip & Group → 1:1 Mix Shift',
+      sub: 'Recovered on v14.0 • iOS 1:1 doubled (141 → 253)',
+      andImpact: 'Minor (1:1 +22%)', iosImpact: 'Oct dip; Nov recovered',
+      evidence: 'iOS 13.7–13.9 converted at 5.4–9.0% in Oct vs 12.4–13.2% on 13.4/13.6, then v14.0 recovered to 11.93%. iOS 1:1 surged 141 → 253, pushing total iOS app buyers to a 6-month high (515 in Nov).'
+    }
+  ];
+
+  let scoreFilter = 'all';
+  function drawScorecard() {
+    const box = document.getElementById('score-list');
+    box.replaceChildren();
+    SCORECARD.filter(s => scoreFilter === 'all' || s.cat === scoreFilter).forEach(s => {
+      const card = el('div', {class: 'score-card'});
+      const col1 = el('div');
+      col1.appendChild(el('div', {class: 'score-title'}, s.title));
+      col1.appendChild(el('div', {class: 'score-sub'}, s.sub));
+      card.appendChild(col1);
+
+      const col2 = el('div');
+      col2.appendChild(el('div', {class: 'score-sub'}, 'Android'));
+      col2.appendChild(el('span', {class: 'badge and', style: {marginTop: '3px', display: 'inline-block'}}, s.andImpact));
+      card.appendChild(col2);
+
+      const col3 = el('div');
+      col3.appendChild(el('div', {class: 'score-sub'}, 'iOS'));
+      col3.appendChild(el('span', {class: 'badge ios', style: {marginTop: '3px', display: 'inline-block'}}, s.iosImpact));
+      card.appendChild(col3);
+
+      card.appendChild(el('div', {style: {fontSize: '12.5px', color: '#d4d4d8'}}, s.evidence));
+      box.appendChild(card);
+    });
+  }
+  wireSeg('score-filter', v => { scoreFilter = v; drawScorecard(); });
+  drawScorecard();
+
+  // Action Checklist
+  const ACTIONS = [
+    {p: 'P0 • Android Eng', cls: 'neg', title: 'End-to-end cold-install deferred deep-link QA on Android v0.12.2', body: 'Verify Meta/Singular deferred links land directly on course PDP (LO paid PDP only recovered 617→779 vs 1,869 Aug) and fix GuestUser.utm going blank since Aug.'},
+    {p: 'P0 • CRM / Backend', cls: 'neg', title: 'Review WA same_leader_crm 15-day cooldown (PR #4056) & reminder links', body: 'Test relaxing cooldown to 5–7 days or per-leader scope and verify Android WA deep links open the course PDP rather than dropping users on Library.'},
+    {p: 'P1 • Pricing', cls: 'warn', title: 'Test entry-tier pricing (₹499–699) or app-repeat coupon on Android', body: 'Android took a −22.5% CR hit post-Nov 3 (z=−2.00) and lost 54 sub-₹900 orders/mo without upgrading. Targeted repeat-buyer app promo preserves Web AOV.'},
+    {p: 'P1 • Growth / Ops', cls: 'accent', title: 'Lock uninterrupted daily group push schedule + audit Group 1A hero rail', body: 'Avoid push gaps like Nov 1–11 (+15–20 app buyers/mo) and check why Android Group 1A clicks fell −17% (incl. blank pos-2 RailItem 15) while iOS rose +6%.'},
+    {p: 'P2 • International', cls: 'ios', title: 'Audit International group drop (−44% iOS, −45% Web)', body: 'Check international Meta targeting, ~16–17% platform-fee presentation at checkout, and PayPal/card cancellations across US, UAE, UK, SG & AU.'}
+  ];
+  const actBox = document.getElementById('action-list');
+  ACTIONS.forEach(a => {
+    const item = el('div', {class: 'action-item'});
+    const chk = el('span', {class: 'act-chk'});
+    const body = el('div');
+    const hdr = el('div', {style: {display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '4px', flexWrap: 'wrap'}});
+    hdr.appendChild(el('span', {class: 'badge ' + a.cls}, a.p));
+    hdr.appendChild(el('span', {class: 'act-title', style: {marginBottom: 0}}, a.title));
+    body.appendChild(hdr);
+    body.appendChild(el('div', {class: 'act-body'}, a.body));
+    item.appendChild(chk);
+    item.appendChild(body);
+    item.addEventListener('click', () => {
+      const done = item.classList.toggle('done');
+      chk.textContent = done ? '✓' : '';
+    });
+    actBox.appendChild(item);
+  });
+
+  // Cohort Retention Table
+  renderTable(document.getElementById('cohort-table'), [
+    {key: 'label', label: 'Cohort → Next 2M', cls: 'strong'},
+    {key: 'n', label: 'n', num: true},
+    {key: 'same_app_grp', label: 'App Grp', num: true, render: r => el('span', {class: r.label.includes('Jul–Sep') ? 'neg-txt' : 'strong'}, `${r.same_app_grp} (${fmtPct(pct(r.same_app_grp, r.n), 1)})`)},
+    {key: 'same_app_1on1', label: 'App 1:1', num: true, render: r => `${r.same_app_1on1} (${fmtPct(pct(r.same_app_1on1, r.n), 1)})`},
+    {key: 'web_grp', label: '→ Web Grp', num: true, render: r => `${r.web_grp} (${fmtPct(pct(r.web_grp, r.n), 1)})`}
+  ], DATA.cohorts);
+
+  // =========================================================================
+  // TAB 6: EXPLANATIONS — WA CAMPAIGN OCT 13 SPLIT TABLE
+  // =========================================================================
+  const WA_SPLIT = [
+    {camp: 'same_leader_crm', kind: 'Real sales loss (PR #4056 + #4332 + #4421)', aug: 19, sep: 10, oct_pre: 2, oct_post: 3, nov: 5, cls: 'neg'},
+    {camp: 'pre_session_reminder', kind: 'Mostly attribution shift → No UTM + spk login friction (PR #4375/#4380)', aug: 14, sep: 8, oct_pre: 1, oct_post: 2, nov: 4, cls: 'warn'},
+    {camp: 'next_day_feedback', kind: 'Attribution shift → No UTM + spk login friction (PR #4375/#4380)', aug: 8, sep: 12, oct_pre: 3, oct_post: 0, nov: 4, cls: 'warn'},
+    {camp: 'register_pending_30m', kind: 'Cart abandonment WA (tracks lower Android cart entries)', aug: 8, sep: 7, oct_pre: 2, oct_post: 3, nov: 3, cls: ''},
+    {camp: 'post_session_reminder', kind: 'Post-session WA reminder', aug: 6, sep: 5, oct_pre: 0, oct_post: 1, nov: 1, cls: ''},
+    {camp: 'free_to_paid_post_30', kind: 'Direct free→paid pitch (V2 template PR #4375 — small volume)', aug: 1, sep: 3, oct_pre: 3, oct_post: 0, nov: 1, cls: 'warn'},
+    {camp: 'free_to_paid_pre_60', kind: 'Direct free→paid pre-session pitch (V2 template PR #4375)', aug: 2, sep: 0, oct_pre: 0, oct_post: 3, nov: 1, cls: 'warn'},
+    {camp: 'register_succeed', kind: 'Confirmation WA (switched to static Library link Oct 13)', aug: 1, sep: 2, oct_pre: 1, oct_post: 0, nov: 0, cls: 'warn'}
+  ];
+  renderTable(document.getElementById('wa-split-table'), [
+    {key: 'camp', label: 'utmCampaign (Android)', cls: 'strong', sortable: true},
+    {key: 'kind', label: 'Mechanism / Interpretation'},
+    {key: 'aug', label: 'Aug', num: true, sortable: true},
+    {key: 'sep', label: 'Sep', num: true, sortable: true},
+    {key: 'oct_pre', label: 'Oct 1–12', num: true, sortable: true},
+    {key: 'oct_post', label: 'Oct 13–31', num: true, sortable: true},
+    {key: 'nov', label: 'Nov', num: true, sortable: true, render: r => el('span', {class: r.nov < r.aug ? 'neg-txt' : ''}, r.nov)}
+  ], WA_SPLIT);
+})();
+</script>
+</body>
+</html>
